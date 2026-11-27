@@ -1,0 +1,193 @@
+@media (min-width: 1350px) {
+  .place-photo {
+    height: 205px;
+  }
+}
+@media (max-width: 1050px) {
+  .header,
+  main {
+    padding-left: 26px;
+    padding-right: 26px;
+  }
+  .service-label {
+    display: none;
+  }
+  .planner {
+    padding: 26px;
+  }
+  .place-grid {
+    gap: 16px;
+  }
+  .place-body {
+    padding: 14px;
+  }
+  .place-photo {
+    height: 150px;
+  }
+  .place h3 {
+    font-size: 17px;
+  }
+  .place-bottom {
+    flex-wrap: wrap;
+  }
+  .ticket-body {
+    padding: 18px;
+  }
+  footer {
+    padding: 28px;
+  }
+  .recommend-stops {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 760px) {
+  .header {
+    min-height: 82px;
+    padding: 15px 20px;
+    gap: 10px;
+  }
+  .brand {
+    font-size: 20px;
+  }
+  .brand small {
+    font-size: 9px;
+  }
+  .brand-mark {
+    font-size: 43px;
+  }
+  main {
+    padding: 0 18px;
+  }
+  .planner {
+    padding: 26px;
+  }
+  .planner-heading {
+    margin-bottom: 17px;
+  }
+  .planner h2 br {
+    display: none;
+  }
+  .planner h2 {
+    font-size: 25px;
+  }
+  .trip-builder {
+    position: static;
+    width: 100%;
+  }
+  .section-heading {
+    gap: 12px;
+  }
+  .section-heading p {
+    font-size: 12px;
+  }
+  .place-grid {
+    gap: 15px;
+  }
+  .place-photo {
+    height: 155px;
+  }
+  .place h3 {
+    font-size: 16px;
+  }
+  .place-body {
+    padding: 13px;
+  }
+  .place-body > p {
+    font-size: 12px;
+  }
+  .tags {
+    font-size: 10px;
+  }
+  .place-bottom {
+    gap: 5px;
+  }
+  .detail-link {
+    font-size: 11px;
+  }
+  .add {
+    font-size: 11px;
+    padding: 6px 8px;
+  }
+  .region-label {
+    left: 8px;
+    bottom: 8px;
+    font-size: 10px;
+  }
+  .filters > label:last-child {
+    width: 125px;
+  }
+  .filters input,
+  .filters select {
+    font-size: 13px;
+  }
+  .catalog-note {
+    font-size: 10px;
+  }
+  .recommendation {
+    padding: 20px;
+  }
+  .recommendation .section-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .recommendation h2 {
+    font-size: 23px;
+  }
+  .my-journeys .section-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .my-journeys h1 {
+    font-size: 33px;
+  }
+  .journey-grid {
+    grid-template-columns: 1fr;
+  }
+  footer {
+    align-items: flex-start;
+    flex-direction: column;
+    padding: 25px 20px;
+    gap: 9px;
+  }
+  footer > span {
+    text-align: left;
+  }
+  .dialog-content {
+    padding: 22px;
+  }
+  .dialog-content h2 {
+    font-size: 21px;
+  }
+  .catalog .section-heading h2 {
+    font-size: 24px;
+  }
+  .message {
+    font-size: 12px;
+  }
+  .saved-top {
+    padding: 22px;
+  }
+}
+@media (max-width: 390px) {
+  .place-grid {
+    grid-template-columns: 1fr;
+  }
+  .place-photo {
+    height: 210px;
+  }
+  .place-bottom {
+    flex-wrap: nowrap;
+  }
+  .brand small {
+    display: none;
+  }
+  .header {
+    gap: 8px;
+  }
+  .brand {
+    font-size: 18px;
+  }
+  .bottom-navigation :is(a, button) {
+    margin-inline: 0;
+  }
+}

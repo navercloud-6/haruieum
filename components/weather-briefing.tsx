@@ -1,13 +1,13 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
-import { api, request } from '@/lib/adapters/client-api';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { request, rpc } from '@/lib/adapters/trpc-client';
 import {
   BRIEFING_CACHE_MS,
-  briefingOutput,
   type BriefingLanguage,
   type BriefingOutput,
-} from '@/lib/domain/briefing';
-import { ErrorText, type Capabilities } from './assistant/shared';
+} from '@/lib/modules/briefing/public';
+import { type Capabilities, ErrorText } from './assistant/shared';
+import { NarrationAudio } from './narration-audio';
 
 const BRIEFING_DEBOUNCE_MS = 350;
 
@@ -49,6 +49,21 @@ export function WeatherBriefing({
   const voiceOff = capabilities ? !capabilities.voice : false;
   const place = region === '전체' ? '경기도' : region;
 
+  // 같은 시·군·언어의 음성은 한 번만 받는다(실패하면 다음에 다시 받는다).
+  const prefetch = useCallback((r: string, l: BriefingLanguage) => {
+    const k = `${r}:${l}`;
+    const saved = voices.current.get(k);
+    if (saved) return saved;
+    const loading = request('/api/audio', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'briefingVoice', region: r, lang: l }),
+    }).then(async (response) => URL.createObjectURL(await response.blob()));
+    voices.current.set(k, loading);
+    loading.catch(() => voices.current.delete(k));
+    return loading;
+  }, []);
+
   // 시·군·언어가 바뀌면 원고를 자동으로 불러온다(연속 전환 시 350ms 디바운스·이전 요청 취소).
   useEffect(() => {
     let active = true;
@@ -67,15 +82,10 @@ export function WeatherBriefing({
     const delay = firstLoad.current ? 0 : BRIEFING_DEBOUNCE_MS;
     firstLoad.current = false;
     const timer = setTimeout(() => {
-      api(
-        '/api/assistant',
-        'POST',
-        { action: 'briefing', region, lang },
-        controller.signal,
-      )
-        .then((r) => {
+      rpc.assistant.briefing
+        .mutate({ region, lang }, { signal: controller.signal })
+        .then((data) => {
           if (!active) return;
-          const data = briefingOutput.parse(r);
           cachedTexts.current.set(key, { at: Date.now(), data });
           setText({ key, data });
           onLoaded?.(data);
@@ -92,7 +102,7 @@ export function WeatherBriefing({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [key, region, lang]);
+  }, [key, region, lang, onLoaded, prefetch, voiceOff]);
 
   // 화면을 떠날 때 받아 둔 음성 주소를 정리한다.
   useEffect(() => {
@@ -102,21 +112,6 @@ export function WeatherBriefing({
         url.then(URL.revokeObjectURL).catch(() => undefined);
     };
   }, []);
-
-  // 같은 시·군·언어의 음성은 한 번만 받는다(실패하면 다음에 다시 받는다).
-  function prefetch(r: string, l: BriefingLanguage) {
-    const k = `${r}:${l}`;
-    const saved = voices.current.get(k);
-    if (saved) return saved;
-    const loading = request('/api/assistant', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'briefingVoice', region: r, lang: l }),
-    }).then(async (response) => URL.createObjectURL(await response.blob()));
-    voices.current.set(k, loading);
-    loading.catch(() => voices.current.delete(k));
-    return loading;
-  }
 
   async function play() {
     setVoiceBusy(true);
@@ -146,11 +141,7 @@ export function WeatherBriefing({
           {place}의 날씨·옷차림·추천 명소·맛집을 1분 안내로 정리했어요.
         </p>
       </div>
-      <div
-        className="weather-briefing-actions"
-        role="group"
-        aria-label="안내 언어"
-      >
+      <fieldset className="weather-briefing-actions" aria-label="안내 언어">
         {(['ko', 'en'] as const).map((value) => (
           <button
             key={value}
@@ -170,7 +161,7 @@ export function WeatherBriefing({
         >
           {voiceBusy ? '음성 준비 중…' : '▶ 음성으로 듣기'}
         </button>
-      </div>
+      </fieldset>
       {englishOff && (
         <p className="fine">영어 안내는 Papago 키 설정 후 사용할 수 있어요.</p>
       )}
@@ -178,12 +169,14 @@ export function WeatherBriefing({
         <p className="fine">음성 키가 설정되지 않아 안내 원고만 보여드려요.</p>
       )}
       <ErrorText text={current.error ?? voiceError} />
-      {currentAudio && (
-        <audio
-          controls
+      {currentAudio && current.data && (
+        <NarrationAudio
+          key={currentAudio}
           autoPlay
           src={currentAudio}
-          aria-label={`${place} 오늘의 안내 음성`}
+          lang={current.data.lang}
+          script={current.data.script}
+          label={`${place} 오늘의 안내 음성`}
         />
       )}
       {loading && (

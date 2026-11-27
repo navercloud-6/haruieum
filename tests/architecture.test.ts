@@ -1,20 +1,22 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { resolve, dirname, relative, sep } from 'node:path';
-import { createJourneys } from '../lib/application/journeys';
-import { createOperations } from '../lib/application/operations';
-import { createSession } from '../lib/application/session';
-import { createWeather } from '../lib/application/weather';
-import { buildDemoWeather } from '../lib/domain/weather';
-import { revisionOf } from '../lib/domain/journey';
-import type { Journey } from '../lib/domain/contracts';
-import type {
-  AIPort,
-  IdentityPort,
-  JourneyRepository,
-  SessionRepository,
-} from '../lib/application/ports';
+import { dirname, relative, resolve, sep } from 'node:path';
+import test from 'node:test';
+import type { AIPort } from '../lib/adapters/naver';
+import type { IdentityPort } from '../lib/kernel/ports';
+import { createOperations } from '../lib/modules/assistant/application/operations';
+import {
+  createSession,
+  type SessionRepository,
+} from '../lib/modules/identity/application/session';
+import {
+  createJourneys,
+  type JourneyRepository,
+} from '../lib/modules/journeys/application/journeys';
+import type { Journey } from '../lib/modules/journeys/domain/contracts';
+import { revisionOf } from '../lib/modules/journeys/domain/journey';
+import { createWeather } from '../lib/modules/weather/application/weather';
+import { buildDemoWeather } from '../lib/modules/weather/domain/weather';
 
 const root = resolve(import.meta.dirname, '..');
 function files(directory: string): string[] {
@@ -27,34 +29,105 @@ function files(directory: string): string[] {
         : [];
   });
 }
-test('안쪽 계층은 프레임워크·어댑터·I/O에 의존하지 않고 라우트는 조립 지점을 사용한다', () => {
-  for (const layer of ['domain', 'application']) {
-    for (const file of files(resolve(root, 'lib', layer))) {
+// 목록의 앞에 있는 모듈만 참조하므로 허용 목록 자체도 순환할 수 없다.
+const dependencies: Record<string, string[]> = {
+  catalog: [],
+  identity: [],
+  journeys: ['catalog'],
+  weather: ['catalog'],
+  restaurants: ['weather'],
+  briefing: ['catalog', 'weather', 'restaurants'],
+  recommendation: ['catalog'],
+  assistant: ['catalog', 'journeys', 'weather', 'briefing', 'recommendation'],
+};
+const dataFiles = new Set(
+  ['places', 'place-labels', 'place-label-overrides', 'gyeonggi-map'].map(
+    (name) => `data/${name}.json`,
+  ),
+);
+
+function allowed(path: string, target: string) {
+  const [area, group, owner, layer] = path.split('/');
+  const feature = area === 'lib' && group === 'modules';
+  const [, , other, ...parts] = target.split('/');
+  const adapter = layer === 'adapters';
+  if (area === 'lib' && group === 'kernel')
+    return target.startsWith('lib/kernel/');
+  if (!target.startsWith('lib/modules/')) {
+    if (!feature) return true;
+    return (
+      target.startsWith('lib/kernel/') ||
+      (owner === 'catalog' && dataFiles.has(target)) ||
+      (adapter &&
+        ['lib/adapters/postgres', 'lib/adapters/upstream'].includes(target))
+    );
+  }
+  const entry = parts.join('/');
+  if (!feature) {
+    if (
+      path === 'scripts/label-places.ts' &&
+      target === 'lib/modules/catalog/labels'
+    )
+      return true;
+    if (path === 'lib/server.ts' && parts[0] === 'adapters') return true;
+    return entry === 'public' || (area === 'lib' && entry === 'api');
+  }
+  const domain =
+    layer === 'domain' || layer === 'public.ts' || layer === 'labels.ts';
+  if (other !== owner)
+    return (
+      dependencies[owner].includes(other) &&
+      (entry === 'public' || (!domain && entry === 'api'))
+    );
+  if (domain) return parts[0] === 'domain';
+  return adapter || parts[0] === 'domain' || parts[0] === 'application';
+}
+
+test('모듈은 허용 방향으로 공개 진입점만 참조하며 내부 계층은 I/O를 사용하지 않는다', () => {
+  const order = Object.keys(dependencies);
+  for (const [i, name] of order.entries()) {
+    for (const dep of dependencies[name])
+      assert.ok(order.slice(0, i).includes(dep), `${name} -> ${dep}`);
+  }
+  for (const dir of ['lib', 'components', 'app', 'scripts']) {
+    for (const file of files(resolve(root, dir))) {
+      const path = relative(root, file).split(sep).join('/');
+      const [, group, owner, layer] = path.split('/');
+      const feature = path.startsWith('lib/modules/');
+      if (feature) assert.ok(Object.hasOwn(dependencies, owner), path);
+      const inner =
+        (feature && layer !== 'adapters') ||
+        (dir === 'lib' && group === 'kernel');
       const source = readFileSync(file, 'utf8');
       for (const match of source.matchAll(
-        /(?:from\s*|import\s*\(|require\s*\()(['"])([^'"]+)\1/g,
+        /\b(?:from\s*|import\s*(?:\(\s*)?|require\s*\(\s*)(['"])([^'"]+)\1/g,
       )) {
         const name = match[2];
-        const target = name.startsWith('@/')
-          ? resolve(root, name.slice(2))
-          : resolve(dirname(file), name);
-        const allowed =
-          name === 'zod' ||
-          target.startsWith(resolve(root, 'lib/domain') + sep) ||
-          (layer === 'application' &&
-            target.startsWith(resolve(root, 'lib/application') + sep)) ||
-          target === resolve(root, 'data/places.json') ||
-          target === resolve(root, 'data/place-labels.json') ||
-          target === resolve(root, 'data/place-label-overrides.json') ||
-          target === resolve(root, 'data/gyeonggi-map.json');
-        assert.ok(allowed, `${relative(root, file)} -> ${name}`);
+        if (!name.startsWith('@/') && !name.startsWith('.')) {
+          assert.ok(!inner || name === 'zod', `${path} -> ${name}`);
+          continue;
+        }
+        const target = relative(
+          root,
+          name.startsWith('@/')
+            ? resolve(root, name.slice(2))
+            : resolve(dirname(file), name),
+        )
+          .split(sep)
+          .join('/');
+        assert.ok(allowed(path, target), `${path} -> ${target}`);
       }
-      assert.doesNotMatch(
-        source,
-        /\b(?:process\.env|Date\.now\s*\(|fetch\s*\(|new Request\b|Response\.|Buffer\.|toolCalls|toolChoice|dataUri|imageData|require\s*\()/,
-      );
+      if (inner)
+        assert.doesNotMatch(
+          source,
+          /\b(?:process\.env|Date\.now\s*\(|fetch\s*\(|new Request\b|Response\.|Buffer\.|toolCalls|toolChoice|dataUri|imageData|require\s*\(|import\s*\()/,
+          path,
+        );
     }
   }
+});
+
+test('라우트는 조립 지점을 사용한다', () => {
   for (const file of files(resolve(root, 'app'))) {
     const source = readFileSync(file, 'utf8');
     assert.doesNotMatch(
@@ -70,15 +143,15 @@ function memory() {
   const repository: JourneyRepository = {
     list: async (owner) =>
       [...rows]
-        .filter(([key]) => key.startsWith(owner + ':'))
+        .filter(([key]) => key.startsWith(`${owner}:`))
         .map(([, value]) => structuredClone(value)),
-    find: async (owner, id) => structuredClone(rows.get(owner + ':' + id)),
+    find: async (owner, id) => structuredClone(rows.get(`${owner}:${id}`)),
     async insert(owner, journey) {
-      rows.set(owner + ':' + journey.id, structuredClone(journey));
+      rows.set(`${owner}:${journey.id}`, structuredClone(journey));
     },
     async update(owner, journey) {
       assert.ok(inTransaction);
-      rows.set(owner + ':' + journey.id, structuredClone(journey));
+      rows.set(`${owner}:${journey.id}`, structuredClone(journey));
     },
     photo: async () => undefined,
     photoPlaces: async () => [],
@@ -100,7 +173,7 @@ function memory() {
     id: () => `id-${++next}`,
     now: () => 1000,
     token: () => 'a'.repeat(64),
-    digest: (token) => 'hash:' + token,
+    digest: (token) => `hash:${token}`,
   };
   return { service: createJourneys(repository, identity), identity };
 }

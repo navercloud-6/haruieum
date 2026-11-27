@@ -1,0 +1,35 @@
+[tools]
+biome = "2.6"
+node = "24.24.0"
+pnpm = "12"
+uv = "0.13.14"
+
+[tasks.setup]
+run = ["pnpm install --frozen-lockfile", "uv sync --locked"]
+
+[tasks.dev]
+run = "pnpm run dev"
+
+[tasks.build]
+run = "pnpm run build"
+
+[tasks.lint]
+run = "pnpm run lint"
+
+[tasks.typecheck]
+run = "pnpm run typecheck"
+
+[tasks.test]
+description = "테스트 전용 PostgreSQL 필요"
+run = ["pnpm test", "uv run --locked python -m unittest discover -s tests -p '*_test.py'"]
+
+[tasks.docs]
+description = "문서 구조와 링크 검사"
+run = "uv run --no-project python .github/scripts/check_docs.py"
+
+[tasks."format:check"]
+run = "pnpm run format:check"
+
+[tasks.check]
+description = "기본 검사"
+run = [{ task = "lint" }, { task = "format:check" }, { task = "typecheck" }, { task = "test" }, { task = "docs" }]

@@ -1,9 +1,11 @@
 'use client';
+import Image from 'next/image';
 import { useEffect, useState } from 'react';
-import type { Place } from '@/lib/domain/catalog';
-import type { Journey } from '@/lib/domain/contracts';
-import { ErrorText, type Capabilities } from './shared';
-import { request, api } from '@/lib/adapters/client-api';
+import { request } from '@/lib/adapters/trpc-client';
+import { rpc } from '@/lib/adapters/trpc-client';
+import type { Place } from '@/lib/modules/catalog/public';
+import type { Journey } from '@/lib/modules/journeys/public';
+import { type Capabilities, ErrorText } from './shared';
 export function PhotoRecord({
   journey,
   place,
@@ -27,9 +29,10 @@ export function PhotoRecord({
   const [draft, setDraft] = useState('');
   useEffect(() => {
     let active = true;
-    api<{ exists: boolean }>(url + '&metadata=1')
-      .then((d) => {
-        if (active) setExists(d.exists);
+    rpc.journeys.hasPhoto
+      .query({ journeyId: journey.id, placeId: place.id })
+      .then((exists) => {
+        if (active) setExists(exists);
       })
       .catch((e) => {
         if (active) setError(e.message);
@@ -37,7 +40,7 @@ export function PhotoRecord({
     return () => {
       active = false;
     };
-  }, [url]);
+  }, [journey.id, place.id]);
   async function upload() {
     if (!file) return;
     setBusyKind('upload');
@@ -67,11 +70,10 @@ export function PhotoRecord({
     setError('');
     setStatus('');
     try {
-      const { draft: text } = await api<{ draft: string }>(
-        '/api/assistant',
-        'POST',
-        { action: 'diary', journeyId: journey.id, placeId: place.id },
-      );
+      const { draft: text } = await rpc.assistant.diary.mutate({
+        journeyId: journey.id,
+        placeId: place.id,
+      });
       setDraft(text);
     } catch (e) {
       setError((e as Error).message);
@@ -84,11 +86,15 @@ export function PhotoRecord({
     <section className="photo-record">
       <h3>사진으로 남기는 하루</h3>
       {exists && (
-        <img
-          className="detail-image"
-          src={`${url}&v=${version}`}
-          alt={`${place.name}에 저장한 나의 여행 사진`}
-        />
+        <div className="detail-image">
+          <Image
+            fill
+            unoptimized
+            style={{ objectFit: 'fill' }}
+            src={`${url}&v=${version}`}
+            alt={`${place.name}에 저장한 나의 여행 사진`}
+          />
+        </div>
       )}
       <label htmlFor="visit-photo">방문 사진 (2MB 이하)</label>
       <input

@@ -1,11 +1,11 @@
 'use client';
-import type { Place } from '@/lib/domain/catalog';
-import type { Journey } from '@/lib/domain/contracts';
-import type { Capabilities } from '@/lib/application/ports';
 import { useState } from 'react';
-import { api } from '@/lib/adapters/client-api';
-import { Modal } from './modal';
+import { rpc } from '@/lib/adapters/trpc-client';
+import type { Capabilities } from '@/lib/kernel/ports';
+import type { Place } from '@/lib/modules/catalog/public';
+import type { Journey } from '@/lib/modules/journeys/public';
 import { PhotoRecord } from './assistant/photo-record';
+import { Modal } from './modal';
 export function VisitRecord({
   journey,
   place,
@@ -30,13 +30,13 @@ export function VisitRecord({
     setBusy(true);
     setError('');
     try {
-      const d = await api<{ journey: Journey }>('/api/journeys', 'PATCH', {
+      const updated = await rpc.journeys.record.mutate({
         journeyId: journey.id,
         placeId: place.id,
         rating,
         note,
       });
-      onSaved(d.journey);
+      onSaved(updated);
       onClose();
       onNotice('방문 기록을 저장했어요. 만족도는 다음 추천에 반영돼요.');
     } catch (e) {
@@ -69,26 +69,28 @@ export function VisitRecord({
           void saveVisit();
         }}
       >
-        <label id="rating-label">이번 방문은 어땠나요?</label>
-        <div
-          className="rating-picker"
-          role="radiogroup"
-          aria-labelledby="rating-label"
-        >
-          {[1, 2, 3, 4, 5].map((n) => (
-            <button
-              key={n}
-              type="button"
-              role="radio"
-              aria-checked={rating === n}
-              className={rating === n ? 'rating-chip active' : 'rating-chip'}
-              onClick={() => setRating(n)}
-            >
-              <span aria-hidden="true">{'★'.repeat(n)}</span>
-              <small>{n}점</small>
-            </button>
-          ))}
-        </div>
+        <fieldset>
+          <legend>이번 방문은 어땠나요?</legend>
+          <div className="rating-picker">
+            {[1, 2, 3, 4, 5].map((n) => (
+              <label
+                key={n}
+                className={rating === n ? 'rating-chip active' : 'rating-chip'}
+              >
+                <input
+                  type="radio"
+                  name="rating"
+                  className="sr-only"
+                  value={n}
+                  checked={rating === n}
+                  onChange={() => setRating(n)}
+                />
+                <span aria-hidden="true">{'★'.repeat(n)}</span>
+                <small>{n}점</small>
+              </label>
+            ))}
+          </div>
+        </fieldset>
         <div className="label-row">
           <label htmlFor="note">나만의 메모</label>
           <span className="char-count">{note.length} / 500</span>
@@ -104,7 +106,7 @@ export function VisitRecord({
           만족도는 다음 추천에 반영됩니다. 메모는 AI로 보내지 않으며 방문 인증이
           아닌 개인 기록입니다.
         </p>
-        <button className="primary" disabled={busy}>
+        <button type="submit" className="primary" disabled={busy}>
           {busy ? '저장 중…' : '방문 기록 저장'}
         </button>
       </form>

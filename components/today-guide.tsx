@@ -1,15 +1,15 @@
 'use client';
-import { useState } from 'react';
-import type { Place } from '@/lib/domain/catalog';
-import { regionForCity, weatherResponseSchema } from '@/lib/domain/weather';
-import type { BriefingOutput } from '@/lib/domain/briefing';
-import { useRegionQuery, type Capabilities } from './assistant/shared';
+import { useMemo, useState } from 'react';
+import type { BriefingOutput } from '@/lib/modules/briefing/public';
+import type { Place } from '@/lib/modules/catalog/public';
+import { regionForCity } from '@/lib/modules/weather/public';
+import { type Capabilities, useForecast } from './assistant/shared';
 import { GyeonggiMapPanel } from './gyeonggi-map';
 import { OutfitCard } from './outfit-card';
 import { PlaceCard } from './place-card';
+import { SafetyAlerts } from './safety-alerts';
 import { WeatherBriefing } from './weather-briefing';
 import { WeatherRestaurants } from './weather-restaurants';
-import { SafetyAlerts } from './safety-alerts';
 
 /**
  * 여행 도우미 — 오늘의 안내.
@@ -33,28 +33,29 @@ export function TodayGuide({
   capabilities?: Capabilities;
 }) {
   const region = regionForCity(selectedCityId);
-  const { data: weather } = useRegionQuery(
-    '/api/weather',
-    region,
-    weatherResponseSchema,
-  );
+  const { data: weather } = useForecast(region);
   // 안내 원고가 말한 명소·맛집(순서·추천 이유를 화면 카드에 그대로 쓴다)
   const [briefing, setBriefing] = useState<BriefingOutput | null>(null);
 
   const spoken = briefing?.region === region ? briefing : null;
+  const byId = useMemo(() => new Map(places.map((p) => [p.id, p])), [places]);
+  const selectionSet = useMemo(() => new Set(selection), [selection]);
   // 원고가 오면 원고가 말한 순서·이유로, 오기 전에는 날씨 추천 순서(최대 3곳)로 보여 준다.
-  const spots = (
-    spoken
-      ? spoken.places
-      : (weather?.recommendedPlaceIds ?? [])
-          .slice(0, 3)
-          .map((id) => ({ id, reason: '' }))
-  )
-    .map(({ id, reason }) => ({
-      place: places.find((p) => p.id === id),
-      reason,
-    }))
-    .filter((s): s is { place: Place; reason: string } => Boolean(s.place));
+  const spots = useMemo(
+    () =>
+      (spoken
+        ? spoken.places
+        : (weather?.recommendedPlaceIds ?? [])
+            .slice(0, 3)
+            .map((id) => ({ id, reason: '' }))
+      )
+        .map(({ id, reason }) => ({
+          place: byId.get(id),
+          reason,
+        }))
+        .filter((s): s is { place: Place; reason: string } => Boolean(s.place)),
+    [spoken, weather, byId],
+  );
 
   return (
     <div className="today-guide">
@@ -119,7 +120,7 @@ export function TodayGuide({
                 {reason && <p className="today-spot-reason">{reason}</p>}
                 <PlaceCard
                   place={p}
-                  selected={selection.includes(p.id)}
+                  selected={selectionSet.has(p.id)}
                   onDetail={onDetail}
                   onToggle={onToggle}
                 />

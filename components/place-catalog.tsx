@@ -1,8 +1,8 @@
 'use client';
-import { useEffect, useState } from 'react';
-import type { Place } from '@/lib/domain/catalog';
-import { PlaceMap } from './place-map';
+import { useMemo, useState } from 'react';
+import type { Place } from '@/lib/modules/catalog/public';
 import { PlaceCard } from './place-card';
+import { PlaceMap } from './place-map';
 
 const PAGE_SIZE = 18;
 
@@ -39,14 +39,19 @@ export function PlaceCatalog({
   onToggle: (id: string) => void;
   onDetail: (place: Place) => void;
 }) {
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [page, setPage] = useState({ query, region, count: PAGE_SIZE });
   const hasFilter = query.trim() !== '' || region !== '전체';
 
-  useEffect(() => {
-    setVisibleCount(PAGE_SIZE);
-  }, [query, region]);
+  if (page.query !== query || page.region !== region) {
+    setPage({ query, region, count: PAGE_SIZE });
+  }
+  const visibleCount = page.count;
 
-  const visiblePlaces = filtered.slice(0, visibleCount);
+  const visiblePlaces = useMemo(
+    () => filtered.slice(0, visibleCount),
+    [filtered, visibleCount],
+  );
+  const selectionSet = useMemo(() => new Set(selection), [selection]);
   const remaining = Math.max(0, filtered.length - visiblePlaces.length);
 
   return (
@@ -110,7 +115,7 @@ export function PlaceCatalog({
               필터 초기화
             </button>
           )}
-          <div className="view-toggle" role="group" aria-label="장소 보기 방식">
+          <fieldset className="view-toggle" aria-label="장소 보기 방식">
             <button
               type="button"
               className={
@@ -131,7 +136,7 @@ export function PlaceCatalog({
             >
               지도 보기
             </button>
-          </div>
+          </fieldset>
         </div>
       </div>
       <p className="catalog-note">
@@ -171,7 +176,7 @@ export function PlaceCatalog({
               <PlaceCard
                 key={p.id}
                 place={p}
-                selected={selection.includes(p.id)}
+                selected={selectionSet.has(p.id)}
                 onDetail={onDetail}
                 onToggle={onToggle}
               />
@@ -185,7 +190,12 @@ export function PlaceCatalog({
               <button
                 type="button"
                 className="secondary"
-                onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
+                onClick={() =>
+                  setPage((prev) => ({
+                    ...prev,
+                    count: prev.count + PAGE_SIZE,
+                  }))
+                }
               >
                 장소 더 보기 (+{Math.min(PAGE_SIZE, remaining)}곳)
               </button>

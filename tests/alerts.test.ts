@@ -1,18 +1,20 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
+import test from 'node:test';
+import { withSafety } from '../lib/modules/briefing/domain/briefing';
+import { kstTime } from '../lib/modules/weather/adapters/kma-alerts';
+import {
+  type AlertPort,
+  createAlerts,
+} from '../lib/modules/weather/application/alerts';
 import {
   alertsSpeech,
   buildAlerts,
+  type QuakeReport,
   quakesToReport,
   shortCityName,
   warningAdvice,
   warningsFor,
-  type QuakeReport,
-} from '../lib/domain/alerts';
-import { withSafety } from '../lib/domain/briefing';
-import { createAlerts } from '../lib/application/alerts';
-import { kstTime } from '../lib/adapters/kma-alerts';
-import type { AlertPort } from '../lib/application/ports';
+} from '../lib/modules/weather/domain/alerts';
 
 // 2026-11-21 12:00 기상청 특보 발효 현황(t6) 실제 문단 일부
 const STATUS = [

@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import type { Outfit } from '@/lib/domain/outfit';
+import type { Outfit } from '@/lib/modules/weather/public';
 
 /** 오늘의 옷차림 카드(경기 날씨 탭·오늘의 안내에서 함께 쓴다). */
 export function OutfitCard({

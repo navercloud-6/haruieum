@@ -1,18 +1,23 @@
 'use client';
 import { useEffect, useId, useRef, useState } from 'react';
-import { api, request } from '@/lib/adapters/client-api';
-import { ErrorText, type Capabilities } from './shared';
+import { request } from '@/lib/adapters/trpc-client';
+import { rpc } from '@/lib/adapters/trpc-client';
+import type { Place } from '@/lib/modules/catalog/public';
+import { placeNarration } from '@/lib/modules/catalog/public';
+import { NarrationAudio } from '../narration-audio';
+import { type Capabilities, ErrorText } from './shared';
 export function LanguageTools({
-  placeId,
+  place,
   journeyId,
   capabilities,
 }: {
-  placeId?: string;
+  place?: Place;
   journeyId?: string;
   capabilities: Capabilities;
 }) {
   const id = useId();
-  const [target, setTarget] = useState('en');
+  const placeId = place?.id;
+  const [target, setTarget] = useState<'en' | 'ja' | 'zh-CN'>('en');
   const [text, setText] = useState('');
   const [audio, setAudio] = useState('');
   const [busyKind, setBusyKind] = useState<'voice' | 'translate' | null>(null);
@@ -34,7 +39,7 @@ export function LanguageTools({
     );
     setAudio(placeId ? (voiceCache.current.get(placeId) ?? '') : '');
     setError('');
-  }, [placeId, journeyId]);
+  }, [placeId, target]);
   async function run(kind: 'voice' | 'translate') {
     if (kind === 'voice' && placeId) {
       const cached = voiceCache.current.get(placeId);
@@ -56,7 +61,7 @@ export function LanguageTools({
     setError('');
     try {
       if (kind === 'voice') {
-        const r = await request('/api/assistant', {
+        const r = await request('/api/audio', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'voice', placeId }),
@@ -65,8 +70,7 @@ export function LanguageTools({
         if (placeId) voiceCache.current.set(placeId, url);
         setAudio(url);
       } else {
-        const res = await api<{ text: string }>('/api/assistant', 'POST', {
-          action: 'translate',
+        const res = await rpc.assistant.translate.mutate({
           placeId,
           journeyId,
           target,
@@ -99,15 +103,8 @@ export function LanguageTools({
         <select
           id={id}
           value={target}
-          onChange={(e) => {
-            const next = e.target.value;
-            setTarget(next);
-            setText(
-              placeId
-                ? (translationCache.current.get(`${placeId}:${next}`) ?? '')
-                : '',
-            );
-          }}
+          disabled={busyKind === 'translate'}
+          onChange={(e) => setTarget(e.target.value as typeof target)}
         >
           <option value="en">English</option>
           <option value="ja">日本語</option>
@@ -134,7 +131,15 @@ export function LanguageTools({
         </p>
       )}
       <ErrorText text={error} />
-      {audio && <audio controls src={audio} aria-label="관광지 음성 안내" />}
+      {audio && place && (
+        <NarrationAudio
+          key={audio}
+          src={audio}
+          label="관광지 음성 안내"
+          lang="ko"
+          script={placeNarration(place)}
+        />
+      )}
       {text && (
         <div className="tool-result" lang={target}>
           <span className="pill">Papago · 기계 번역</span>

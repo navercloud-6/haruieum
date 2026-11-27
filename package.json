@@ -2,6 +2,7 @@
   "name": "siheung-tourpass-navercloud",
   "version": "1.0.0",
   "private": true,
+  "packageManager": "pnpm@12.29.0",
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1",
     "build": "next build",
@@ -10,27 +11,33 @@
     "data:tourapi": "node --env-file=.env.local --import tsx scripts/import-tourapi.ts",
     "data:label": "node --env-file=.env.local --import tsx scripts/label-places.ts",
     "test": "tsx --test tests/*.test.ts",
-    "format": "prettier --write app components lib tests next.config.mjs package.json tsconfig.json .prettierrc.json",
-    "format:check": "prettier --check app components lib tests next.config.mjs package.json tsconfig.json .prettierrc.json"
+    "test:http": "tsx --test tests/*-http.ts",
+    "lint": "biome lint app components lib tests",
+    "format": "biome format --write app components lib tests next.config.mjs package.json tsconfig.json biome.json",
+    "format:check": "biome format app components lib tests next.config.mjs package.json tsconfig.json biome.json",
+    "check": "biome check app components lib tests"
   },
   "engines": {
-    "node": ">=24.0.0"
+    "node": "24.x"
   },
   "dependencies": {
-    "@scalar/nextjs-api-reference": "^0.12.18",
-    "next": "^16.4.6",
+    "@tanstack/react-query": "^5.108.9",
+    "@trpc/client": "11.37.1",
+    "@trpc/server": "11.37.1",
+    "@trpc/tanstack-react-query": "11.37.1",
+    "next": "^16.5.3",
     "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "sharp": "^0.35.5",
+    "sharp": "^0.35.6",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@biomejs/biome": "^2.6.10",
+    "@types/node": "^24.19.5",
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "prettier": "3.6.2",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   }

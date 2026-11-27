@@ -1,29 +1,29 @@
 'use client';
-import { PlaceImage } from './place-image';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import type { Place } from '@/lib/domain/catalog';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   loadNaverMaps,
-  naverMapSearchUrl,
-  normalizeNaverMapClientId,
-  onNaverMapAuthFailure,
   type NaverMap,
   type NaverMapEventListener,
   type NaverMaps,
   type NaverMarker,
   type NaverPolyline,
+  naverMapSearchUrl,
+  normalizeNaverMapClientId,
+  onNaverMapAuthFailure,
 } from '@/lib/adapters/naver-map';
-import { gyeonggiMap } from '@/lib/domain/gyeonggi';
-import { projectRoute } from '@/lib/domain/coordinates';
+import type { Place } from '@/lib/modules/catalog/public';
+import { gyeonggiMap } from '@/lib/modules/catalog/public';
+import { mapButton } from './map-button';
+import { PlaceImage } from './place-image';
 
 const DEFAULT_CENTER = { lat: 37.275, lng: 127.009 };
-const FEATURED_LABEL_IDS = new Set([
-  'PLACE_REAL_001',
-  'PLACE_REAL_008',
-  'PLACE_REAL_009',
-  'PLACE_REAL_011',
-  'PLACE_REAL_012',
-]);
 
 type Records = Record<string, { rating: number; note: string }>;
 
@@ -40,20 +40,18 @@ const toLatLng = (maps: NaverMaps, p: { lat: number; lng: number }) =>
 
 function markerState(
   place: Place,
-  routeIds: string[],
+  routeIndexById: Map<string, number>,
   visibleIds: Set<string>,
   activeId: string | null,
   records: Records | undefined,
   compact: boolean,
-  total: number,
 ) {
-  const routeIndex = routeIds.indexOf(place.id);
+  const routeIndex = routeIndexById.get(place.id) ?? -1;
   const inRoute = routeIndex !== -1;
   const isActive = activeId === place.id;
   const hasRecord = Boolean(records?.[place.id]);
   const isDim = !compact && !visibleIds.has(place.id) && !inRoute;
-  const showLabel =
-    isActive || inRoute || total <= 8 || FEATURED_LABEL_IDS.has(place.id);
+  const showLabel = isActive || inRoute;
   return { routeIndex, inRoute, isActive, hasRecord, isDim, showLabel };
 }
 
@@ -98,7 +96,7 @@ function NaverMapCanvas({
   compact,
   mapPlaces,
   routePlaces,
-  routeIds,
+  routeIndexById,
   visibleIds,
   activeId,
   records,
@@ -110,7 +108,7 @@ function NaverMapCanvas({
   compact: boolean;
   mapPlaces: Place[];
   routePlaces: Place[];
-  routeIds: string[];
+  routeIndexById: Map<string, number>;
   visibleIds: Set<string>;
   activeId: string | null;
   records?: Records;
@@ -136,9 +134,10 @@ function NaverMapCanvas({
 
   const clearOverlays = useCallback(() => {
     const { markers, listeners, polylines } = overlaysRef.current;
-    listeners.forEach((l) => mapsRef.current?.Event.removeListener(l));
-    markers.forEach((m) => m.setMap(null));
-    polylines.forEach((p) => p.setMap(null));
+    for (const listener of listeners)
+      mapsRef.current?.Event.removeListener(listener);
+    for (const marker of markers) marker.setMap(null);
+    for (const line of polylines) line.setMap(null);
     overlaysRef.current = { markers: [], listeners: [], polylines: [] };
   }, []);
 
@@ -260,12 +259,11 @@ function NaverMapCanvas({
     for (const place of mapPlaces) {
       const state = markerState(
         place,
-        routeIds,
+        routeIndexById,
         visibleIds,
         activeId,
         records,
         compact,
-        mapPlaces.length,
       );
       const marker = new maps.Marker({
         map,
@@ -300,7 +298,7 @@ function NaverMapCanvas({
     compact,
     mapPlaces,
     routePlaces,
-    routeIds,
+    routeIndexById,
     visibleIds,
     activeId,
     records,
@@ -345,7 +343,7 @@ function FallbackSvg({
   compact,
   mapPlaces,
   routePlaces,
-  routeIds,
+  routeIndexById,
   visibleIds,
   activePlace,
   records,
@@ -355,7 +353,7 @@ function FallbackSvg({
   compact: boolean;
   mapPlaces: Place[];
   routePlaces: Place[];
-  routeIds: string[];
+  routeIndexById: Map<string, number>;
   visibleIds: Set<string>;
   activePlace: Place | null;
   records?: Records;
@@ -363,20 +361,24 @@ function FallbackSvg({
 }) {
   const bgGradient = `${mapId}-bg`;
   const landGradient = `${mapId}-land`;
-  const pointFor = (p: Place) =>
-    projectRoute(p.coordinates.lat, p.coordinates.lng);
   const polylinePoints = routePlaces
-    .map((p) => {
-      const pt = pointFor(p);
-      return `${pt.x},${pt.y}`;
-    })
+    .map((p) => `${p.coordinates.x},${p.coordinates.y}`)
     .join(' ');
+  const activeId = activePlace?.id ?? null;
+  const orderedMarkers = mapPlaces
+    .map((p) => ({
+      p,
+      s: markerState(p, routeIndexById, visibleIds, activeId, records, compact),
+    }))
+    .sort((a, b) => {
+      const rank = (m: typeof a) => (m.s.isActive ? 2 : m.s.inRoute ? 1 : 0);
+      return rank(a) - rank(b);
+    });
 
   return (
     <svg
       className="place-map-svg"
       viewBox="0 0 800 520"
-      role="img"
       aria-label="경기도 관광지 위치와 여행 동선 개략 지도"
     >
       <defs>
@@ -393,7 +395,7 @@ function FallbackSvg({
       <rect width="800" height="520" fill={`url(#${bgGradient})`} rx="12" />
       <g
         transform="translate(133.333333 20) scale(0.666666667)"
-        aria-hidden="true"
+        focusable="false"
       >
         <path
           d={gyeonggiMap.context.path}
@@ -410,7 +412,7 @@ function FallbackSvg({
 
       {routePlaces.length > 1 && (
         <g
-          aria-hidden="true"
+          focusable="false"
           fill="none"
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -430,29 +432,12 @@ function FallbackSvg({
         </g>
       )}
 
-      {mapPlaces.map((p) => {
-        const s = markerState(
-          p,
-          routeIds,
-          visibleIds,
-          activePlace?.id ?? null,
-          records,
-          compact,
-          mapPlaces.length,
-        );
-        const pt = pointFor(p);
-        const radius = s.isActive ? 16 : s.inRoute ? 14 : 10;
+      {orderedMarkers.map(({ p, s }) => {
+        const pt = p.coordinates;
+        const radius = s.inRoute ? (s.isActive ? 11 : 9) : s.isActive ? 7 : 4;
         const fill =
-          s.hasRecord || (s.isActive && !s.inRoute)
-            ? '#046858'
-            : s.inRoute
-              ? '#03c75a'
-              : '#ffffff';
-        const stroke = s.isActive
-          ? '#e79323'
-          : s.inRoute || s.hasRecord
-            ? '#ffffff'
-            : '#03c75a';
+          s.hasRecord || (s.isActive && !s.inRoute) ? '#046858' : '#03c75a';
+        const stroke = s.isActive ? '#e79323' : '#ffffff';
         const boxHalf = Math.max(p.name.length * 5.8 + 10, 44);
 
         return (
@@ -460,46 +445,37 @@ function FallbackSvg({
             key={p.id}
             className={s.isActive ? 'map-marker active' : 'map-marker'}
             transform={`translate(${pt.x}, ${pt.y})`}
-            role="button"
-            tabIndex={0}
             aria-label={`${p.name} (${p.region})${s.inRoute ? ` · 코스 ${s.routeIndex + 1}번째` : ''}${s.hasRecord ? ' · 방문 기록 완료' : ''}`}
-            aria-pressed={s.isActive}
-            style={{ opacity: s.isDim ? 0.4 : 1 }}
-            onClick={() => onSelect(p.id)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                onSelect(p.id);
-              }
-            }}
+            {...mapButton(s.isActive, () => onSelect(p.id))}
+            style={{ opacity: s.isDim ? 0.35 : 1 }}
           >
             {s.isActive && (
               <circle
-                r={radius + 5}
+                r={radius + 4}
                 fill="none"
                 stroke="#e79323"
-                strokeWidth="2.5"
-                opacity="0.85"
+                strokeWidth="2"
+                opacity="0.9"
               />
             )}
             <circle
               r={radius}
               fill={fill}
               stroke={stroke}
-              strokeWidth={s.isActive ? 3 : 2.2}
+              strokeWidth={s.isActive ? 2.2 : s.inRoute ? 1.8 : 1.2}
             />
             {s.inRoute ? (
               <text
-                y="4"
+                y="3.5"
                 textAnchor="middle"
                 fill="#ffffff"
-                fontSize="11"
+                fontSize="10"
                 fontWeight="800"
               >
                 {s.routeIndex + 1}
               </text>
             ) : (
-              <circle r="4" fill={s.isActive ? '#ffffff' : '#03c75a'} />
+              s.isActive && <circle r="2.5" fill="#ffffff" />
             )}
             {s.showLabel && (
               <g transform={`translate(0, ${radius + 14})`}>
@@ -554,18 +530,18 @@ export function PlaceMap({
 }) {
   const mapId = useId();
   const clientId = normalizeNaverMapClientId(naverMapClientId);
-  const [naverStatus, setNaverStatus] = useState<'loading' | 'ready'>(
-    'loading',
-  );
-  const [fallbackReason, setFallbackReason] = useState('');
+  const [mapState, setMapState] = useState<{
+    clientId: string;
+    status: 'loading' | 'ready';
+    fallbackReason: string;
+  }>({ clientId, status: 'loading', fallbackReason: '' });
+  if (mapState.clientId !== clientId) {
+    setMapState({ clientId, status: 'loading', fallbackReason: '' });
+  }
+  const { status: naverStatus, fallbackReason } = mapState;
   const [activeId, setActiveId] = useState<string | null>(
     routeIds[0] ?? visiblePlaces[0]?.id ?? null,
   );
-
-  useEffect(() => {
-    setFallbackReason('');
-    setNaverStatus('loading');
-  }, [clientId]);
 
   useEffect(() => {
     if (
@@ -577,14 +553,29 @@ export function PlaceMap({
     setActiveId(routeIds[0] ?? visiblePlaces[0]?.id ?? null);
   }, [activeId, visiblePlaces, routeIds]);
 
-  const byId = new Map(places.map((p) => [p.id, p]));
-  const visibleIds = new Set(visiblePlaces.map((p) => p.id));
-  const routePlaces = routeIds
-    .map((id) => byId.get(id))
-    .filter((p): p is Place => Boolean(p));
-  const mapPlaces = compact
-    ? routePlaces
-    : places.filter((p) => visibleIds.has(p.id) || routeIds.includes(p.id));
+  const byId = useMemo(() => new Map(places.map((p) => [p.id, p])), [places]);
+  const visibleIds = useMemo(
+    () => new Set(visiblePlaces.map((p) => p.id)),
+    [visiblePlaces],
+  );
+  const routeIndexById = useMemo(
+    () => new Map(routeIds.map((id, idx) => [id, idx])),
+    [routeIds],
+  );
+  const routePlaces = useMemo(
+    () =>
+      routeIds.map((id) => byId.get(id)).filter((p): p is Place => Boolean(p)),
+    [routeIds, byId],
+  );
+  const mapPlaces = useMemo(
+    () =>
+      compact
+        ? routePlaces
+        : places.filter(
+            (p) => visibleIds.has(p.id) || routeIndexById.has(p.id),
+          ),
+    [compact, routePlaces, places, visibleIds, routeIndexById],
+  );
   const activePlace =
     (activeId ? byId.get(activeId) : undefined) ??
     routePlaces[0] ??
@@ -592,21 +583,22 @@ export function PlaceMap({
     null;
 
   const useNaverMap = Boolean(clientId) && !fallbackReason;
-  const disclaimer = '검토 전 시연 자료 · 실제 도로 경로 아님';
   const captionText = useNaverMap
     ? naverStatus === 'ready'
-      ? `네이버 지도 · 경기도 관광지 위치 및 직선 동선 (${disclaimer})`
-      : `네이버 지도를 불러오는 중입니다 (${disclaimer})`
+      ? '네이버 지도 · 경기도 관광지 위치 및 직선 동선'
+      : '네이버 지도를 불러오는 중입니다'
     : fallbackReason
-      ? `개략 위치도 폴백 (${disclaimer})`
-      : `경기도 관광지 위치도 (네이버 지도 키 미설정 · ${disclaimer})`;
-  const activeRouteIdx = activePlace ? routeIds.indexOf(activePlace.id) : -1;
+      ? '개략 위치도 폴백'
+      : '경기도 관광지 위치도';
+  const activeRouteIdx = activePlace
+    ? (routeIndexById.get(activePlace.id) ?? -1)
+    : -1;
   const activeRecord = activePlace ? records?.[activePlace.id] : undefined;
 
   return (
     <div className={compact ? 'place-map-wrap compact' : 'place-map-wrap'}>
       <div className="map-toolbar">
-        <div className="map-legend" aria-label="지도 범례">
+        <section className="map-legend" aria-label="지도 범례">
           {!compact && (
             <span className="legend-item">
               <span className="legend-dot" aria-hidden="true" /> 관광지 (
@@ -625,7 +617,7 @@ export function PlaceMap({
               기록 완료
             </span>
           )}
-        </div>
+        </section>
         <span className="map-caption">{captionText}</span>
       </div>
 
@@ -635,9 +627,8 @@ export function PlaceMap({
         </p>
       )}
 
-      <div
+      <section
         className="map-canvas-shell"
-        role="region"
         aria-label={
           useNaverMap
             ? '경기 관광지 네이버 지도'
@@ -650,13 +641,21 @@ export function PlaceMap({
             compact={compact}
             mapPlaces={mapPlaces}
             routePlaces={routePlaces}
-            routeIds={routeIds}
+            routeIndexById={routeIndexById}
             visibleIds={visibleIds}
             activeId={activePlace?.id ?? null}
             records={records}
             onSelect={setActiveId}
-            onStatusChange={setNaverStatus}
-            onFallback={setFallbackReason}
+            onStatusChange={(status) =>
+              setMapState({ clientId, status, fallbackReason: '' })
+            }
+            onFallback={(reason) =>
+              setMapState({
+                clientId,
+                status: 'loading',
+                fallbackReason: reason,
+              })
+            }
           />
         ) : (
           <FallbackSvg
@@ -664,14 +663,14 @@ export function PlaceMap({
             compact={compact}
             mapPlaces={mapPlaces}
             routePlaces={routePlaces}
-            routeIds={routeIds}
+            routeIndexById={routeIndexById}
             visibleIds={visibleIds}
             activePlace={activePlace}
             records={records}
             onSelect={setActiveId}
           />
         )}
-      </div>
+      </section>
 
       {useNaverMap && mapPlaces.length > 1 && (
         <div className="map-place-picker">
@@ -682,7 +681,7 @@ export function PlaceMap({
             onChange={(e) => setActiveId(e.target.value || null)}
           >
             {mapPlaces.map((place) => {
-              const idx = routeIds.indexOf(place.id);
+              const idx = routeIndexById.get(place.id) ?? -1;
               return (
                 <option key={place.id} value={place.id}>
                   {idx !== -1 ? `${idx + 1}. ` : ''}
@@ -695,7 +694,7 @@ export function PlaceMap({
       )}
 
       {routePlaces.length > 0 && (
-        <div className="map-route-bar" aria-label="여행 동선 순서">
+        <section className="map-route-bar" aria-label="여행 동선 순서">
           <strong>{compact ? '여행 코스 순서' : '현재 담은 동선'}</strong>
           <ol className="map-route-steps">
             {routePlaces.map((p, idx) => (
@@ -715,7 +714,7 @@ export function PlaceMap({
               </li>
             ))}
           </ol>
-        </div>
+        </section>
       )}
 
       {activePlace ? (

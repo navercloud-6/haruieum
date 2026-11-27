@@ -48,12 +48,14 @@ start_container() {
 }
 
 verify_container() {
-  curl --fail --silent --show-error --retry 15 --retry-all-errors --retry-delay 2 --max-time 5 \
-    "http://${LISTEN_ADDR}/" >/dev/null
-  curl --fail --silent --show-error --retry 15 --retry-all-errors --retry-delay 2 --max-time 5 \
-    -X POST \
+  local base="http://${LISTEN_ADDR}"
+  local options=(--fail --silent --show-error --retry 15 --retry-all-errors --retry-delay 2 --max-time 5)
+  curl "${options[@]}" "$base/" >/dev/null || return 1
+  curl "${options[@]}" \
     -H "Origin: ${APP_ORIGIN}" \
-    "http://${LISTEN_ADDR}/api/session" >/dev/null
+    -H 'Content-Type: application/json' \
+    --data '{}' --dump-header - --output /dev/null "$base/api/trpc/session.start" |
+    grep -i '^set-cookie: tourpass-session=[a-f0-9]' >/dev/null
 }
 
 start_container "$IMAGE_REF"

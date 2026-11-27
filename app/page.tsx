@@ -1,13 +1,16 @@
+import { QueryProvider } from '@/components/query-provider';
 import Tourpass from '@/components/tourpass';
+import { places } from '@/lib/modules/catalog/public';
 import { capabilities, naverMapClientId } from '@/lib/server';
-import { places } from '@/lib/domain/catalog';
 export default function Page() {
   return (
-    <Tourpass
-      places={places}
-      capabilities={capabilities()}
-      naverMapClientId={naverMapClientId()}
-    />
+    <QueryProvider>
+      <Tourpass
+        places={places}
+        capabilities={capabilities()}
+        naverMapClientId={naverMapClientId()}
+      />
+    </QueryProvider>
   );
 }
 export const dynamic = 'force-dynamic';

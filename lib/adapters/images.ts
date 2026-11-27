@@ -1,6 +1,6 @@
 import sharp from 'sharp';
+import { ApplicationError } from '@/lib/kernel/errors';
 import { readBody } from './http';
-import { ApplicationError } from '@/lib/domain/errors';
 export async function safeImage(request: Request) {
   if (
     !['image/jpeg', 'image/png', 'image/webp'].includes(

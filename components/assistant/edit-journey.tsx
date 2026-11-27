@@ -1,16 +1,9 @@
 'use client';
-import { useState } from 'react';
-import type { Place } from '@/lib/domain/catalog';
-import type { Journey } from '@/lib/domain/contracts';
-import { api } from '@/lib/adapters/client-api';
-import { ErrorText, type Capabilities, type History } from './shared';
-type Proposal = {
-  name: string;
-  date: string;
-  placeIds: string[];
-  explanation: string;
-  mode: string;
-};
+import { useMemo, useState } from 'react';
+import { type Outputs, rpc } from '@/lib/adapters/trpc-client';
+import type { Place } from '@/lib/modules/catalog/public';
+import type { Journey } from '@/lib/modules/journeys/public';
+import { type Capabilities, ErrorText, type History } from './shared';
 export function EditJourney({
   journey,
   places,
@@ -24,13 +17,13 @@ export function EditJourney({
 }) {
   const [prompt, setPrompt] = useState('');
   const [history, setHistory] = useState<History>([]);
-  const [preview, setPreview] = useState<{
-    proposal: Proposal;
-    revision: string;
-  } | null>(null);
+  const [preview, setPreview] = useState<Outputs['assistant']['edit'] | null>(
+    null,
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
+  const byId = useMemo(() => new Map(places.map((p) => [p.id, p])), [places]);
   async function propose() {
     setBusy(true);
     setError('');
@@ -38,8 +31,7 @@ export function EditJourney({
     setDone('');
     try {
       setPreview(
-        await api('/api/assistant', 'POST', {
-          action: 'edit',
+        await rpc.assistant.edit.mutate({
           journeyId: journey.id,
           prompt,
           history,
@@ -56,11 +48,10 @@ export function EditJourney({
     setBusy(true);
     setError('');
     try {
-      const { journey: updated } = await api<{ journey: Journey }>(
-        '/api/assistant',
-        'POST',
-        { action: 'apply', journeyId: journey.id, ...preview },
-      );
+      const { journey: updated } = await rpc.assistant.apply.mutate({
+        journeyId: journey.id,
+        ...preview,
+      });
       onSaved(updated);
       setHistory(
         [
@@ -111,7 +102,7 @@ export function EditJourney({
             </button>
           ))}
         </div>
-        <button className="secondary" disabled={busy}>
+        <button type="submit" className="secondary" disabled={busy}>
           {busy && !preview ? '변경안 만드는 중…' : '변경안 만들기'}
         </button>
       </form>
@@ -135,7 +126,7 @@ export function EditJourney({
               <h4>현재</h4>
               <ol>
                 {journey.placeIds.map((id) => (
-                  <li key={id}>{places.find((p) => p.id === id)?.name}</li>
+                  <li key={id}>{byId.get(id)?.name}</li>
                 ))}
               </ol>
             </div>
@@ -143,7 +134,7 @@ export function EditJourney({
               <h4>변경 후</h4>
               <ol>
                 {preview.proposal.placeIds.map((id) => (
-                  <li key={id}>{places.find((p) => p.id === id)?.name}</li>
+                  <li key={id}>{byId.get(id)?.name}</li>
                 ))}
               </ol>
             </div>

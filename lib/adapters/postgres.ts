@@ -1,13 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Pool, type PoolClient, type QueryResultRow } from 'pg';
-import type { Journey } from '@/lib/domain/contracts';
-import { ApplicationError } from '@/lib/domain/errors';
-import type {
-  JourneyRepository,
-  SessionRepository,
-  LimitPort,
-  AuthRepository,
-} from '@/lib/application/ports';
+import type { LimitPort } from '../kernel/ports';
 
 type StoredPool = {
   connectionString: string;
@@ -21,8 +14,8 @@ const globalPg = globalThis as unknown as {
   tourpassPg?: StoredPool;
   tourpassPgTx?: AsyncLocalStorage<PoolClient>;
 };
-const txStorage = (globalPg.tourpassPgTx ??=
-  new AsyncLocalStorage<PoolClient>());
+globalPg.tourpassPgTx ??= new AsyncLocalStorage<PoolClient>();
+const txStorage = globalPg.tourpassPgTx;
 
 const SCHEMA_SQL = `
   CREATE TABLE IF NOT EXISTS sessions (
@@ -100,7 +93,8 @@ function getStore(): StoredPool {
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 10000,
   });
-  return (globalPg.tourpassPg = { connectionString, sslMode, pool });
+  globalPg.tourpassPg = { connectionString, sslMode, pool };
+  return globalPg.tourpassPg;
 }
 
 export async function db(): Promise<Pool> {
@@ -124,7 +118,7 @@ export async function closePool(): Promise<void> {
   if (current) await current.pool.end();
 }
 
-async function query<T extends QueryResultRow = QueryResultRow>(
+export async function query<T extends QueryResultRow = QueryResultRow>(
   text: string,
   values?: unknown[],
 ) {
@@ -140,147 +134,7 @@ export async function transaction<T>(
   return runTx(await db(), operation);
 }
 
-async function deleteSession(client: PoolClient, token: string) {
-  await client.query('DELETE FROM sessions WHERE token = $1', [token]);
-  await client.query('DELETE FROM account_sessions WHERE token = $1', [token]);
-  await client.query('DELETE FROM oauth_states WHERE session = $1', [token]);
-}
-
-export const journeyRepository: JourneyRepository = {
-  async list(owner) {
-    const { rows } = await query<{ data: Journey }>(
-      'SELECT data FROM journeys WHERE owner = $1 ORDER BY seq DESC',
-      [owner],
-    );
-    return rows.map((row) => row.data);
-  },
-  async find(owner, id) {
-    const lock = txStorage.getStore() ? ' FOR UPDATE' : '';
-    const { rows } = await query<{ data: Journey }>(
-      `SELECT data FROM journeys WHERE id = $1 AND owner = $2${lock}`,
-      [id, owner],
-    );
-    return rows[0]?.data;
-  },
-  async insert(owner, journey) {
-    await query(
-      'INSERT INTO journeys (id, owner, data) VALUES ($1, $2, $3::jsonb)',
-      [journey.id, owner, JSON.stringify(journey)],
-    );
-  },
-  async update(owner, journey) {
-    await query(
-      'UPDATE journeys SET data = $1::jsonb WHERE id = $2 AND owner = $3',
-      [JSON.stringify(journey), journey.id, owner],
-    );
-  },
-  async photo(owner, journey, place) {
-    const { rows } = await query<{ id: string; image: Buffer }>(
-      'SELECT id, image FROM photos WHERE owner = $1 AND journey = $2 AND place = $3',
-      [owner, journey, place],
-    );
-    return rows[0]
-      ? { id: rows[0].id, image: new Uint8Array(rows[0].image) }
-      : undefined;
-  },
-  async photoPlaces(owner, journey) {
-    const { rows } = await query<{ place: string }>(
-      'SELECT place FROM photos WHERE journey = $1 AND owner = $2',
-      [journey, owner],
-    );
-    return rows.map((row) => row.place);
-  },
-  async putPhoto(owner, journey, place, photo) {
-    await query(
-      `INSERT INTO photos (id, owner, journey, place, image)
-       VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (journey, place)
-       DO UPDATE SET image = EXCLUDED.image, id = EXCLUDED.id`,
-      [photo.id, owner, journey, place, Buffer.from(photo.image)],
-    );
-  },
-  transaction: (operation) => transaction(() => operation()),
-};
-
-export const sessionRepository: SessionRepository = {
-  async owner(hash, now) {
-    const { rows } = await query<{ owner: string }>(
-      `SELECT COALESCE(a.owner, s.token) AS owner
-       FROM sessions s
-       LEFT JOIN account_sessions a ON a.token = s.token
-       WHERE s.token = $1 AND s.expires > $2`,
-      [hash, now],
-    );
-    return rows[0]?.owner;
-  },
-  async insert(owner, expires) {
-    await query('INSERT INTO sessions (token, expires) VALUES ($1, $2)', [
-      owner,
-      expires,
-    ]);
-  },
-};
-
-export const authRepository: AuthRepository = {
-  async attempt(state, session, expires) {
-    await transaction(async (client) => {
-      await client.query(
-        'DELETE FROM oauth_states WHERE expires <= $1 OR session = $2',
-        [Date.now(), session],
-      );
-      await client.query(
-        'INSERT INTO oauth_states (state, session, expires) VALUES ($1, $2, $3)',
-        [state, session, expires],
-      );
-    });
-  },
-  async consume(state, session, now) {
-    const { rowCount } = await query(
-      'DELETE FROM oauth_states WHERE state = $1 AND session = $2 AND expires > $3 RETURNING state',
-      [state, session, now],
-    );
-    return (rowCount ?? 0) > 0;
-  },
-  async login(previous, next, owner, now) {
-    await transaction(async (client) => {
-      const { rows } = await client.query<{ owner: string }>(
-        `SELECT COALESCE(a.owner, s.token) AS owner
-         FROM sessions s
-         LEFT JOIN account_sessions a ON a.token = s.token
-         WHERE s.token = $1 AND s.expires > $2
-         FOR UPDATE OF s`,
-        [previous, now],
-      );
-      const current = rows[0]?.owner;
-      if (!current)
-        throw new ApplicationError(
-          'SESSION_REQUIRED',
-          '로그인 세션이 만료되었습니다. 다시 시도해 주세요.',
-        );
-      if (current === previous) {
-        await client.query('UPDATE journeys SET owner = $1 WHERE owner = $2', [
-          owner,
-          previous,
-        ]);
-        await client.query('UPDATE photos SET owner = $1 WHERE owner = $2', [
-          owner,
-          previous,
-        ]);
-      }
-      await deleteSession(client, previous);
-      await client.query(
-        'INSERT INTO sessions (token, expires) VALUES ($1, $2)',
-        [next, now + 30 * 86400000],
-      );
-      await client.query(
-        'INSERT INTO account_sessions (token, owner) VALUES ($1, $2)',
-        [next, owner],
-      );
-    });
-  },
-  revoke: (hash) => transaction((client) => deleteSession(client, hash)),
-};
-
+export const inTransaction = () => Boolean(txStorage.getStore());
 export const limits: LimitPort = { consume: consumeLimit };
 
 export async function consumeLimit(key: string, maximum: number) {

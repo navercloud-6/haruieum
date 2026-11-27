@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { z } from 'zod';
+import { extractJsonValues } from '../lib/adapters/ai-output';
 import {
   COMPANION_LABELS,
   SETTING_LABELS,
@@ -15,7 +16,7 @@ import {
   type SettingLabel,
   type StyleLabel,
   type ThemeLabel,
-} from '../lib/domain/place-labels';
+} from '../lib/modules/catalog/labels';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const PLACES_PATH = resolve(ROOT, 'data/places.json');
@@ -245,62 +246,17 @@ function collectRawItems(value: unknown, out: RawLabelItem[]) {
   if (parsed.success) out.push(parsed.data);
 }
 
-export function extractJsonBlocks(raw: string): unknown[] {
-  const cleaned = raw.replace(/```(?:json)?/gi, '').trim();
-  try {
-    return [JSON.parse(cleaned)];
-  } catch {
-    // 모델이 여러 JSON 객체를 줄바꿈으로 이어서 출력한 경우 균형 괄호 단위로 분리해 파싱한다.
-  }
-
-  const blocks: unknown[] = [];
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-  let start = -1;
-
-  for (let i = 0; i < cleaned.length; i++) {
-    const ch = cleaned[i];
-    if (inString) {
-      if (escaped) escaped = false;
-      else if (ch === '\\') escaped = true;
-      else if (ch === '"') inString = false;
-      continue;
-    }
-    if (ch === '"') {
-      inString = true;
-      continue;
-    }
-    if (ch === '{' || ch === '[') {
-      if (depth === 0) start = i;
-      depth++;
-    } else if (ch === '}' || ch === ']') {
-      if (depth > 0) depth--;
-      if (depth === 0 && start !== -1) {
-        const slice = cleaned.slice(start, i + 1);
-        try {
-          blocks.push(JSON.parse(slice));
-        } catch {
-          // 깨진 조각은 건너뛰고 다음 JSON 블록을 계속 탐색한다.
-        }
-        start = -1;
-      }
-    }
-  }
-
-  if (!blocks.length) {
-    throw new Error('JSON 객체를 찾지 못했습니다.');
-  }
-  return blocks;
-}
-
 export function parseBatchLabels(
   rawContent: string,
   expectedIds: Set<string>,
   fallbacks?: Map<string, PlaceLabel>,
 ): Record<string, PlaceLabel> {
+  const blocks = extractJsonValues(rawContent, Number.POSITIVE_INFINITY);
+  if (!blocks.length) {
+    throw new Error('JSON 객체를 찾지 못했습니다.');
+  }
   const rawItems: RawLabelItem[] = [];
-  for (const block of extractJsonBlocks(rawContent)) {
+  for (const block of blocks) {
     collectRawItems(block, rawItems);
   }
   const result: Record<string, PlaceLabel> = {};
@@ -466,7 +422,7 @@ function saveLabels(
   overrides: PlaceLabelMap,
 ) {
   const ordered = applyOverrides(places, map, overrides);
-  writeFileSync(LABELS_PATH, JSON.stringify(ordered, null, 2) + '\n', 'utf8');
+  writeFileSync(LABELS_PATH, `${JSON.stringify(ordered, null, 2)}\n`, 'utf8');
   return ordered;
 }
 

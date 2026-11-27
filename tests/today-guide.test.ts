@@ -1,22 +1,27 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { TodayGuide } from '../components/today-guide';
 import { GyeonggiMapPanel } from '../components/gyeonggi-map';
-import { places } from '../lib/domain/catalog';
+import { QueryProvider } from '../components/query-provider';
+import { TodayGuide } from '../components/today-guide';
+import { places } from '../lib/modules/catalog/domain/catalog';
 
 const noop = () => {};
 const guide = (selectedCityId: string | null) =>
   renderToStaticMarkup(
-    createElement(TodayGuide, {
-      places,
-      selection: [],
-      selectedCityId,
-      onSelectCity: noop,
-      onDetail: noop,
-      onToggle: noop,
-    }),
+    createElement(
+      QueryProvider,
+      null,
+      createElement(TodayGuide, {
+        places,
+        selection: [],
+        selectedCityId,
+        onSelectCity: noop,
+        onDetail: noop,
+        onToggle: noop,
+      }),
+    ),
   );
 
 test('여행 도우미는 홈과 같은 큰 지도(날씨 카드 포함) 아래에 안전 안내 → 오늘의 안내를 가로로 둔다', () => {
@@ -50,10 +55,14 @@ test('도시를 고르기 전에도 경기도 전체 기준 지도·오늘의 �
 
 test('경기 둘러보기 지도는 원래대로 선택 상자가 지도 아래에 있다', () => {
   const explore = renderToStaticMarkup(
-    createElement(GyeonggiMapPanel, {
-      selectedCityId: null,
-      onSelectCity: noop,
-    }),
+    createElement(
+      QueryProvider,
+      null,
+      createElement(GyeonggiMapPanel, {
+        selectedCityId: null,
+        onSelectCity: noop,
+      }),
+    ),
   );
   assert.match(explore, /gyeonggi-map-weather/);
   assert.ok(

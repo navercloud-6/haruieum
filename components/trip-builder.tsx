@@ -1,5 +1,5 @@
+import type { Place } from '@/lib/modules/catalog/public';
 import { PlaceImage } from './place-image';
-import type { Place } from '@/lib/domain/catalog';
 
 export function TripBuilder({
   selected,
@@ -196,6 +196,7 @@ export function TripBuilder({
               </div>
             )}
             <button
+              type="submit"
               className="primary"
               disabled={!selected.length || !ready || busy}
             >

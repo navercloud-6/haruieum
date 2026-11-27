@@ -1,9 +1,10 @@
 'use client';
 import { useMemo, useState } from 'react';
-import type { Place } from '@/lib/domain/catalog';
-import type { Journey } from '@/lib/domain/contracts';
-import { ErrorText, groupPlacesByRegion, type Capabilities } from './shared';
-import { request, api } from '@/lib/adapters/client-api';
+import { request } from '@/lib/adapters/trpc-client';
+import { rpc } from '@/lib/adapters/trpc-client';
+import type { Place } from '@/lib/modules/catalog/public';
+import type { Journey } from '@/lib/modules/journeys/public';
+import { type Capabilities, ErrorText, groupPlacesByRegion } from './shared';
 export function Poster({
   places,
   capabilities,
@@ -74,13 +75,13 @@ export function Poster({
     setBusyKind('save');
     setError('');
     try {
-      const d = await api<{ journey: Journey }>('/api/journeys', 'POST', {
+      const journey = await rpc.journeys.save.mutate({
         name: title,
         date,
         placeIds: [placeId],
         event: { location, origin: 'poster' },
       });
-      onSaved(d.journey);
+      onSaved(journey);
       setMessage('행사 여행을 저장했어요. 내 여행에서 확인해 보세요.');
       setTitle('');
       setDate('');
@@ -212,7 +213,7 @@ export function Poster({
           원본 안내에서 확인해 주세요.
         </p>
         <div className="tool-actions">
-          <button className="primary compact" disabled={busy}>
+          <button type="submit" className="primary compact" disabled={busy}>
             {busyKind === 'save'
               ? '여행 저장 중…'
               : '확인한 일정으로 여행 저장'}

@@ -1,9 +1,9 @@
-import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { consumeLimit, db, transaction } from '../lib/adapters/postgres';
+import test, { after, before } from 'node:test';
+import { request } from '../lib/adapters/trpc-client';
 import { failure, jsonBody, readBody } from '../lib/adapters/http';
-import { ApplicationError } from '../lib/domain/errors';
-import { api, request } from '../lib/adapters/client-api';
+import { consumeLimit, db, transaction } from '../lib/adapters/postgres';
+import { ApplicationError } from '../lib/kernel/errors';
 import { setupTestSchema } from './helpers/pg';
 
 let dbCtx: Awaited<ReturnType<typeof setupTestSchema>> | undefined;
@@ -136,27 +136,20 @@ test('JSON 입력은 분할된 UTF-8을 읽고 잘못된 형식과 미디어 타
 test('브라우저 요청은 JSON·바이너리 응답과 서버·비 JSON 오류를 처리한다', async () => {
   const original = globalThis.fetch;
   try {
-    globalThis.fetch = async (_url, init) => {
-      assert.equal(
-        init?.headers && new Headers(init.headers).get('Content-Type'),
-        'application/json',
-      );
-      assert.equal(init?.body, 'false');
-      return Response.json({ ok: true });
-    };
-    assert.deepEqual(await api('/api/test', 'POST', false), { ok: true });
+    globalThis.fetch = async () => Response.json({ ok: true });
+    assert.deepEqual(await (await request('/api/poster')).json(), { ok: true });
     globalThis.fetch = async () =>
       new Response(new Uint8Array([1, 2, 3]), {
         headers: { 'Content-Type': 'audio/mpeg' },
       });
-    const audio = await request('/api/assistant');
+    const audio = await request('/api/audio');
     assert.deepEqual([...new Uint8Array(await audio.arrayBuffer())], [1, 2, 3]);
     globalThis.fetch = async () =>
       Response.json({ error: '세션 만료' }, { status: 401 });
-    await assert.rejects(api('/api/journeys'), /세션 만료/);
+    await assert.rejects(request('/api/photos'), /세션 만료/);
     globalThis.fetch = async () =>
       new Response('<html>bad gateway</html>', { status: 502 });
-    await assert.rejects(api('/api/journeys'), /요청을 처리하지 못했습니다/);
+    await assert.rejects(request('/api/photos'), /요청을 처리하지 못했습니다/);
   } finally {
     globalThis.fetch = original;
   }

@@ -1,11 +1,7 @@
 name: CD
 
+# 프로젝트 종료로 main 푸시 자동 배포를 해제했다. 필요 시 수동 실행(workflow_dispatch)만 허용한다.
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - 'docs/**'
-      - '**.md'
   workflow_dispatch:
 
 permissions:
@@ -21,7 +17,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:18.7
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -39,27 +35,39 @@ jobs:
       DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/tourpass_test
       CLOVA_STUDIO_API_KEY: ''
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
-          node-version: '24'
-          cache: npm
-      - run: python3 -m unittest discover -s tests -p '*_test.py'
-      - run: npm ci
-      - run: npm run format:check
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
-      - name: Run HTTP smoke checks
+          version: "0.13.14"
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: mise.toml
+          cache: pnpm
+      - run: uv run --locked python -m unittest discover -s tests -p '*_test.py'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run lint
+      - run: pnpm run format:check
+      - run: pnpm run typecheck
+      - run: pnpm test
+      - run: pnpm run build
+      - name: Verify tRPC, OAuth and file transfers
+        env:
+          WEATHER_MODE: demo
+          NAVER_LOGIN_CLIENT_ID: dummy
+          NAVER_LOGIN_CLIENT_SECRET: dummy
+          TEST_BASE_URL: http://127.0.0.1:3100
         run: |
-          npm run start -- --port 3100 > /tmp/tourpass.log 2>&1 &
+          pnpm run start --port 3100 > /tmp/tourpass.log 2>&1 &
           SERVER_PID=$!
           trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
-          curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 --max-time 5 http://127.0.0.1:3100/ > /dev/null
-          node tests/http.mjs
-          TEST_BASE_URL=http://127.0.0.1:3100 node tests/extensions-http.mjs
+          curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 --max-time 5 "$TEST_BASE_URL/" > /dev/null
+          pnpm run test:http
+      - name: Show server log on failure
+        if: failure()
+        run: cat /tmp/tourpass.log || true
 
   deploy:
     needs: verify
@@ -81,10 +89,13 @@ jobs:
       NCP_SERVER_SSH_KEY: ${{ secrets.NCP_SERVER_SSH_KEY }}
       NCP_SERVER_KNOWN_HOSTS: ${{ secrets.NCP_SERVER_KNOWN_HOSTS }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.14"
       - name: Validate deployment configuration
         run: |
           for var_name in NCP_VPC_NO NCP_ACG_NO NCP_ACCESS_KEY_ID NCP_SECRET_KEY NCP_SERVER_HOST NCP_SERVER_USER NCP_SERVER_SSH_KEY NCP_SERVER_KNOWN_HOSTS; do
@@ -98,11 +109,11 @@ jobs:
         id: runner
         run: |
           RUNNER_IP="$(curl -4 --fail --silent --show-error --retry 3 --max-time 10 https://api.ipify.org)"
-          python3 -c 'import ipaddress, sys; assert ipaddress.IPv4Address(sys.argv[1]).is_global' "$RUNNER_IP"
+          uv run --no-project python -c 'import ipaddress, sys; assert ipaddress.IPv4Address(sys.argv[1]).is_global' "$RUNNER_IP"
           printf 'ip=%s\n' "$RUNNER_IP" >> "$GITHUB_OUTPUT"
 
       - name: Allow temporary SSH access
-        run: python3 deploy/acg.py open "${{ steps.runner.outputs.ip }}"
+        run: uv run --no-project python deploy/acg.py open "${{ steps.runner.outputs.ip }}"
 
       - name: Build and deploy over SSH
         run: |
@@ -134,7 +145,7 @@ jobs:
           RUNNER_IP: ${{ steps.runner.outputs.ip }}
         run: |
           for attempt in 1 2 3; do
-            if python3 deploy/acg.py close "$RUNNER_IP"; then
+            if uv run --no-project python deploy/acg.py close "$RUNNER_IP"; then
               exit 0
             fi
             sleep 5

@@ -1,28 +1,33 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
-import { BottomNavigation, type Tab } from './bottom-navigation';
-import { TodayGuide } from './today-guide';
-import type { AuthStatus, Capabilities } from '@/lib/application/ports';
-import { api } from '@/lib/adapters/client-api';
-import { MyJourneys } from './my-journeys';
-import { MyProfile } from './my-profile';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   loadPreferences,
   storePreferences,
   type TravelPreferences,
 } from '@/lib/adapters/preferences';
-import { PlaceDetail } from './place-detail';
-import { VisitRecord } from './visit-record';
-import { PlaceCatalog } from './place-catalog';
-import { TripBuilder } from './trip-builder';
+import { rpc } from '@/lib/adapters/trpc-client';
+import type { Capabilities } from '@/lib/kernel/ports';
+import type { Place } from '@/lib/modules/catalog/public';
+import {
+  gyeonggiCities,
+  gyeonggiCityByName,
+  searchPlaces,
+} from '@/lib/modules/catalog/public';
+import type { AuthStatus } from '@/lib/modules/identity/public';
+import type { Journey } from '@/lib/modules/journeys/public';
+import type { Recommendation } from '@/lib/modules/recommendation/public';
+import { kstDate } from '@/lib/modules/weather/public';
 import { AiTravelSearch } from './ai-travel-search';
-import { WeatherPanel } from './weather-panel';
+import { BottomNavigation, type Tab } from './bottom-navigation';
 import { GyeonggiCityExplorer } from './gyeonggi-city-explorer';
-import { gyeonggiCities } from '@/lib/domain/gyeonggi';
-import { searchPlaces } from '@/lib/domain/place-labels';
-import { kstDate } from '@/lib/domain/weather';
-import type { Place } from '@/lib/domain/catalog';
-import type { Journey, Recommendation } from '@/lib/domain/contracts';
+import { MyJourneys } from './my-journeys';
+import { MyProfile } from './my-profile';
+import { PlaceCatalog } from './place-catalog';
+import { PlaceDetail } from './place-detail';
+import { TodayGuide } from './today-guide';
+import { TripBuilder } from './trip-builder';
+import { VisitRecord } from './visit-record';
+import { WeatherPanel } from './weather-panel';
 
 type ExploreTask = 'browse' | 'review';
 
@@ -56,6 +61,8 @@ const EXPLORE_COPY: Record<
     body: '방문 순서와 날짜를 정리한 뒤 내 여행에 저장해 보세요.',
   },
 };
+
+const GYEONGGI_REGIONS = ['전체', ...gyeonggiCities.map((city) => city.name)];
 
 export default function Tourpass({
   places,
@@ -101,22 +108,31 @@ export default function Tourpass({
     place: Place;
   } | null>(null);
 
-  const regions = ['전체', ...new Set(places.map((p) => p.region))];
-  const byId = new Map(places.map((p) => [p.id, p]));
-  const filtered = searchPlaces(places, query, region);
-  function clearError() {
+  const regions = GYEONGGI_REGIONS;
+  const byId = useMemo(() => new Map(places.map((p) => [p.id, p])), [places]);
+  const filtered = useMemo(
+    () => searchPlaces(places, query, region),
+    [places, query, region],
+  );
+  const clearError = useCallback(() => {
     setError('');
     setLimitReached(false);
-  }
-  function clearRecommendation() {
+  }, []);
+  const clearRecommendation = useCallback(() => {
     recommendationRequestRef.current++;
     setResult(null);
-  }
-  function focusSearchInput() {
+  }, []);
+  const focusSearchInput = useCallback(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
     searchInputRef.current?.focus({ preventScroll: true });
-  }
-  const selected = selection.map((id) => byId.get(id)!);
+  }, []);
+  const selected = useMemo(
+    () =>
+      selection
+        .map((id) => byId.get(id))
+        .filter((place) => place !== undefined),
+    [selection, byId],
+  );
   const goExplore = (task: ExploreTask = 'browse') => {
     if (tab === 'explore' && exploreTask === task) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -137,16 +153,16 @@ export default function Tourpass({
     setTab(next);
   };
 
-  async function loadSession() {
+  const loadSession = useCallback(async () => {
     setLoading(true);
     setSessionError('');
     try {
-      await api('/api/session', 'POST');
+      await rpc.session.start.mutate();
       const [data, status] = await Promise.all([
-        api<{ journeys: Journey[] }>('/api/journeys'),
-        api<AuthStatus>('/api/session'),
+        rpc.journeys.list.query(),
+        rpc.session.status.query(),
       ]);
-      setSaved(data.journeys);
+      setSaved(data);
       setAuth(status);
       setReady(true);
     } catch (e) {
@@ -154,7 +170,7 @@ export default function Tourpass({
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
     setDate(kstDate(Date.now()));
@@ -183,7 +199,7 @@ export default function Tourpass({
         '저장한 여행 취향을 불러오지 못했어요. 프로필에서 다시 설정할 수 있어요.',
       );
     }
-  }, []);
+  }, [loadSession]);
 
   useEffect(() => {
     if (
@@ -209,7 +225,7 @@ export default function Tourpass({
     }
     mainRef.current?.focus({ preventScroll: true });
     window.scrollTo({ top: 0, behavior: 'instant' });
-  }, [tab, exploreTask]);
+  }, [tab, exploreTask, focusSearchInput]);
 
   useEffect(() => {
     if (result) {
@@ -222,7 +238,7 @@ export default function Tourpass({
     setBusy(true);
     clearError();
     try {
-      await api('/api/auth/logout', 'POST');
+      await rpc.session.logout.mutate();
       window.location.assign('/?login=logout');
     } catch (e) {
       setError((e as Error).message);
@@ -248,25 +264,29 @@ export default function Tourpass({
     }
   }
 
-  function toggle(id: string) {
-    setNotice('');
-    clearError();
-    if (selection.includes(id)) setSelection(selection.filter((x) => x !== id));
-    else if (selection.length < 8) setSelection([...selection, id]);
-    else {
-      setLimitReached(true);
-      setError('한 여행에는 최대 8곳까지 담을 수 있어요.');
-    }
-  }
+  const toggle = useCallback(
+    (id: string) => {
+      setNotice('');
+      clearError();
+      setSelection((current) => {
+        if (current.includes(id)) return current.filter((x) => x !== id);
+        if (current.length < 8) return [...current, id];
+        setLimitReached(true);
+        setError('한 여행에는 최대 8곳까지 담을 수 있어요.');
+        return current;
+      });
+    },
+    [clearError],
+  );
 
-  function moveStop(from: number, to: number) {
+  const moveStop = useCallback((from: number, to: number) => {
     setSelection((current) => {
       if (to < 0 || to >= current.length) return current;
       const next = [...current];
       [next[from], next[to]] = [next[to], next[from]];
       return next;
     });
-  }
+  }, []);
 
   async function generate() {
     const trimmed = query.trim();
@@ -277,14 +297,10 @@ export default function Tourpass({
     clearError();
     setNotice('');
     try {
-      const recommendation = await api<Recommendation>(
-        '/api/recommend',
-        'POST',
-        {
-          prompt: trimmed,
-          region,
-        },
-      );
+      const recommendation = await rpc.recommend.mutate({
+        prompt: trimmed,
+        region,
+      });
       if (recommendationRequestRef.current === requestId)
         setResult(recommendation);
     } catch (e) {
@@ -315,11 +331,11 @@ export default function Tourpass({
     setBusy(true);
     clearError();
     try {
-      const { journey } = await api<{ journey: Journey }>(
-        '/api/journeys',
-        'POST',
-        { name, date, placeIds: selection },
-      );
+      const journey = await rpc.journeys.save.mutate({
+        name,
+        date,
+        placeIds: selection,
+      });
       setSaved((current) => [journey, ...current]);
       setSelection([]);
       setTab('journeys');
@@ -331,10 +347,13 @@ export default function Tourpass({
     }
   }
 
-  const updateJourney = (updated: Journey) =>
-    setSaved((current) =>
-      current.map((j) => (j.id === updated.id ? updated : j)),
-    );
+  const updateJourney = useCallback(
+    (updated: Journey) =>
+      setSaved((current) =>
+        current.map((j) => (j.id === updated.id ? updated : j)),
+      ),
+    [],
+  );
 
   const heading = EXPLORE_COPY[exploreTask];
 
@@ -344,14 +363,11 @@ export default function Tourpass({
         본문으로 이동
       </a>
       <header className="header">
-        <a
+        <button
+          type="button"
           className="brand"
-          href="#main"
           aria-label="경기 하루이음 홈"
-          onClick={(e) => {
-            e.preventDefault();
-            goExplore();
-          }}
+          onClick={() => goExplore()}
         >
           <span className="brand-mark" aria-hidden="true">
             ≈
@@ -360,7 +376,7 @@ export default function Tourpass({
             경기 <b>하루이음</b>
             <small>가까운 곳에서, 새로운 하루</small>
           </span>
-        </a>
+        </button>
         <span className="service-label">여행 시연 서비스</span>
       </header>
       <main id="main" ref={mainRef} tabIndex={-1}>
@@ -492,11 +508,7 @@ export default function Tourpass({
                 />
               </>
             )}
-            <div
-              className="task-switch"
-              role="group"
-              aria-label="경기 둘러보기 작업"
-            >
+            <fieldset className="task-switch" aria-label="경기 둘러보기 작업">
               {(
                 [
                   ['browse', '장소 찾기'],
@@ -512,7 +524,7 @@ export default function Tourpass({
                   {label}
                 </button>
               ))}
-            </div>
+            </fieldset>
             <div className="explore-workspace">
               <PlaceCatalog
                 places={places}
@@ -605,9 +617,7 @@ export default function Tourpass({
             onTogglePlace={toggle}
             onDetailPlace={setDetail}
             onExploreRegion={(r) => {
-              const matchedCity = gyeonggiCities.find(
-                (city) => city.name === r,
-              );
+              const matchedCity = gyeonggiCityByName.get(r);
               setQuery('');
               if (r === '전체') {
                 setSelectedCityId(null);
@@ -660,16 +670,9 @@ export default function Tourpass({
         )}
       </main>
       <footer>
-        <a
-          className="brand"
-          href="#main"
-          onClick={(e) => {
-            e.preventDefault();
-            goExplore();
-          }}
-        >
+        <button type="button" className="brand" onClick={() => goExplore()}>
           ≈ 경기 하루이음
-        </a>
+        </button>
         <p>경기도의 장소와 당신의 하루를 잇습니다.</p>
         <span>관광 정보·사진 출처는 각 장소 상세에서 확인할 수 있습니다.</span>
       </footer>

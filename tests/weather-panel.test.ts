@@ -1,15 +1,21 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { createElement, isValidElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { QueryProvider } from '../components/query-provider';
 import {
-  WeatherPanelView,
   type WeatherPanelState,
+  WeatherPanelView,
 } from '../components/weather-panel';
-import { buildDemoWeather, WEATHER_REGIONS } from '../lib/domain/weather';
-import { gyeonggiCities } from '../lib/domain/gyeonggi';
-import { places } from '../lib/domain/catalog';
-import { GET } from '../app/api/weather/route';
+import { appRouter } from '../lib/adapters/trpc';
+import { places } from '../lib/modules/catalog/domain/catalog';
+import { gyeonggiCities } from '../lib/modules/catalog/domain/gyeonggi';
+import {
+  buildDemoWeather,
+  WEATHER_REGIONS,
+} from '../lib/modules/weather/domain/weather';
+
+const { weather } = appRouter.createCaller({});
 
 const now = Date.parse('2026-11-21T03:00:00Z');
 const props = {
@@ -29,7 +35,11 @@ const ready = (region: string): WeatherPanelState => ({
 });
 function render(selectedCityId: string | null, state: WeatherPanelState) {
   return renderToStaticMarkup(
-    createElement(WeatherPanelView, { ...props, selectedCityId, state }),
+    createElement(
+      QueryProvider,
+      null,
+      createElement(WeatherPanelView, { ...props, selectedCityId, state }),
+    ),
   );
 }
 
@@ -67,13 +77,7 @@ test('날씨 API는 경기도 31개 시·군의 좌표로 5일 예보와 같은 
           },
         });
       };
-      const response = await GET(
-        new Request(
-          `http://localhost/api/weather?region=${encodeURIComponent(city.name)}`,
-        ),
-      );
-      assert.equal(response.status, 200);
-      const data = await response.json();
+      const data = await weather.forecast({ region: city.name });
       assert.equal(calls, 1);
       assert.equal(data.region, city.name);
       assert.equal(data.mode, 'live');
@@ -87,22 +91,17 @@ test('날씨 API는 경기도 31개 시·군의 좌표로 5일 예보와 같은 
     globalThis.fetch = async () => {
       throw new Error('offline');
     };
-    const cached = await GET(
-      new Request('http://localhost/api/weather?region=가평군'),
-    );
+    const cached = await weather.forecast({ region: '가평군' });
     assert.equal(
-      (await cached.json()).mode,
+      cached.mode,
       'live',
       '최근 성공한 지역은 10분 캐시를 반환한다',
     );
-    const fallback = await GET(
-      new Request('http://localhost/api/weather?region=전체'),
-    );
-    assert.equal((await fallback.json()).mode, 'demo');
-    const invalid = await GET(
-      new Request('http://localhost/api/weather?region=없는도시'),
-    );
-    assert.equal(invalid.status, 400);
+    const fallback = await weather.forecast({ region: '전체' });
+    assert.equal(fallback.mode, 'demo');
+    await assert.rejects(weather.forecast({ region: '없는도시' }), {
+      code: 'BAD_REQUEST',
+    });
   } finally {
     globalThis.fetch = original;
     if (previousMode === undefined) delete process.env.WEATHER_MODE;
@@ -110,15 +109,18 @@ test('날씨 API는 경기도 31개 시·군의 좌표로 5일 예보와 같은 
   }
 });
 
-test('날씨 탭은 공유한 도시를 선택한 상태로 31개 시·군과 5일 예보를 표시한다', () => {
+test('날씨 탭은 공유한 도시를 선택한 상태로 경기도 지도와 5일 예보를 표시한다', () => {
   for (const city of gyeonggiCities) {
     const html = render(city.id, ready(city.name));
+    assert.match(html, /class="gyeonggi-map-svg"/);
     assert.equal([...html.matchAll(/<option\b/g)].length, 32);
-    assert.ok(html.includes(`value="${city.name}" selected=""`));
+    assert.ok(html.includes(`value="${city.id}" selected=""`));
+    assert.ok(html.includes(`data-city-id="${city.id}"`));
     assert.ok(html.includes(`경기도 · ${city.name}`));
     assert.equal([...html.matchAll(/class="weather-day-card"/g)].length, 5);
     assert.match(html, /데모 기상 안내/);
     assert.doesNotMatch(html, /날씨 정보를 불러오고/);
+    assert.doesNotMatch(html, /해안·산림 국지 기상|weather-region-chip/);
   }
   assert.match(render(null, ready('전체')), /경기도 대표 \(수원 중심\)/);
 });
@@ -147,7 +149,7 @@ test('도시 전환 시 이전 도시의 날씨·추천·오류를 즉시 숨긴
   assert.doesNotMatch(failed, /weather-temp-value|weather-place-grid/);
 });
 
-test('선택 목록·빠른 선택은 도시 ID를 전달하고 재시도·장소 이동을 연결한다', () => {
+test('경기도 지도 패널은 도시 ID를 전달하고 재시도·장소 이동을 연결한다', () => {
   type NodeProps = { children?: ReactNode; [key: string]: unknown };
   const nodes: NodeProps[] = [];
   function visit(node: ReactNode) {
@@ -168,24 +170,22 @@ test('선택 목록·빠른 선택은 도시 ID를 전달하고 재시도·장�
     onRetry: () => retries++,
   };
   visit(WeatherPanelView({ ...actions, state: ready('가평군') }));
-  const select = nodes.find(
-    (node) => node['aria-label'] === '경기도 시·군 선택',
-  )!;
-  (select.onChange as (event: { target: { value: string } }) => void)({
-    target: { value: '수원시' },
-  });
-  (
-    nodes.find((node) => node.children === '시흥시' && node.onClick)!
-      .onClick as () => void
-  )();
-  (
-    nodes.find((node) => node.children === '경기도 전체' && node.onClick)!
-      .onClick as () => void
-  )();
-  (
-    nodes.find((node) => node.children === '가평군 장소 더 보기')!
-      .onClick as () => void
-  )();
+  const mapPanel = nodes.find(
+    (node) =>
+      node.selectedCityId === '41820' &&
+      typeof node.onSelectCity === 'function',
+  );
+  assert.ok(mapPanel && typeof mapPanel.onSelectCity === 'function');
+  const onSelectCity = mapPanel.onSelectCity;
+  function click(label: string) {
+    const button = nodes.find((node) => node.children === label);
+    assert.ok(button && typeof button.onClick === 'function', label);
+    button.onClick();
+  }
+  onSelectCity('41110');
+  onSelectCity('41390');
+  onSelectCity(null);
+  click('가평군 장소 더 보기');
   assert.deepEqual(selected, ['41110', '41390', null]);
   assert.deepEqual(explored, ['가평군']);
   nodes.length = 0;
@@ -195,8 +195,6 @@ test('선택 목록·빠른 선택은 도시 ID를 전달하고 재시도·장�
       state: { region: '가평군', status: 'error', error: '조회 실패' },
     }),
   );
-  (
-    nodes.find((node) => node.children === '다시 시도')!.onClick as () => void
-  )();
+  click('다시 시도');
   assert.equal(retries, 1);
 });

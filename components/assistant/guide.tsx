@@ -1,11 +1,11 @@
 'use client';
 import { useMemo, useState } from 'react';
-import type { Place } from '@/lib/domain/catalog';
-import { api } from '@/lib/adapters/client-api';
+import { type Outputs, rpc } from '@/lib/adapters/trpc-client';
+import type { Place } from '@/lib/modules/catalog/public';
 import {
+  type Capabilities,
   ErrorText,
   groupPlacesByRegion,
-  type Capabilities,
   type History,
 } from './shared';
 export function Guide({
@@ -22,30 +22,19 @@ export function Guide({
   const [placeId, setPlace] = useState('');
   const [question, setQuestion] = useState('');
   const [history, setHistory] = useState<History>([]);
-  const [answer, setAnswer] = useState<{
-    answer: string;
-    mode: string;
-    sources: { id: string; title: string; url: string; checkedOn: string }[];
-  } | null>(null);
+  const [answer, setAnswer] = useState<Outputs['assistant']['guide'] | null>(
+    null,
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const groupedPlaces = useMemo(() => groupPlacesByRegion(places), [places]);
+  const byId = useMemo(() => new Map(places.map((p) => [p.id, p])), [places]);
 
   async function ask() {
     setBusy(true);
     setError('');
     try {
-      const data = await api<{
-        answer: string;
-        mode: string;
-        sources: {
-          id: string;
-          title: string;
-          url: string;
-          checkedOn: string;
-        }[];
-      }>('/api/assistant', 'POST', {
-        action: 'guide',
+      const data = await rpc.assistant.guide.mutate({
         question,
         placeId: placeId || undefined,
         history,
@@ -126,7 +115,7 @@ export function Guide({
           ))}
         </div>
         <div className="tool-actions">
-          <button className="primary compact" disabled={busy}>
+          <button type="submit" className="primary compact" disabled={busy}>
             {busy ? '근거를 찾고 있어요…' : '관광 안내 받기'}
           </button>
           {history.length > 0 && (
@@ -156,7 +145,7 @@ export function Guide({
           {answer.sources.length > 0 ? (
             <ul>
               {answer.sources.map((s) => {
-                const matched = places.find((p) => p.id === s.id);
+                const matched = byId.get(s.id);
                 return (
                   <li key={s.id}>
                     <div className="source-actions">

@@ -6,4 +6,4 @@ node_modules
 .github
 deploy
 *.tsbuildinfo
-docs/screenshots
+docs/features/screenshots

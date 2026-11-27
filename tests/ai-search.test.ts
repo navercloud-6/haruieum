@@ -1,26 +1,25 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import labelData from '../data/place-labels.json';
+import { AiTravelSearch } from '../components/ai-travel-search';
 import overrideData from '../data/place-label-overrides.json';
-import { places } from '../lib/domain/catalog';
+import labelData from '../data/place-labels.json';
+import { type AIPort, naver, rerank } from '../lib/adapters/naver';
+import { places } from '../lib/modules/catalog/domain/catalog';
 import {
   expandQueryTerms,
   matchesPlaceQuery,
   placeLabelSchema,
   scorePlaceMatch,
   searchPlaces,
-} from '../lib/domain/place-labels';
-import { createRecommendation } from '../lib/application/recommendation';
-import { naver, rerank } from '../lib/adapters/naver';
+} from '../lib/modules/catalog/domain/place-labels';
+import { createRecommendation } from '../lib/modules/recommendation/application/recommendation';
 import {
   applyOverrides,
   loadOverrides,
   parseBatchLabels,
 } from '../scripts/label-places';
-import { AiTravelSearch } from '../components/ai-travel-search';
-import type { AIPort } from '../lib/application/ports';
 
 test('자연어 지역·동행·활동은 모두 충족해야 하며 산책을 등산으로 확장하지 않는다', () => {
   const query = '안양시에서 할머니와 산책';
@@ -155,7 +154,8 @@ test('AI 후보도 같은 검색 조건을 지키고 불일치·빈 결과는 �
       };
     },
   });
-  const outside = places.find((place) => place.cityId !== '41170')!;
+  const outside = places.find((place) => place.cityId !== '41170');
+  assert.ok(outside);
   const result = await recommend(query, '전체', [
     { placeId: outside.id, rating: 5 },
   ]);
@@ -280,7 +280,7 @@ test('CLOVA Reranker 어댑터는 인용 문서 ID를 검증하고 추천 유스
         'https://clovastudio.stream.ntruss.com/v1/api-tools/reranker',
       );
       assert.equal(
-        (init?.headers as Record<string, string>).Authorization,
+        new Headers(init?.headers).get('Authorization'),
         'Bearer rerank-key',
       );
       const body = JSON.parse(init?.body as string);

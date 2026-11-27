@@ -92,7 +92,7 @@ function installAuthFailureHook() {
   window.navermap_authFailure = () => {
     authFailed = true;
     pendingLoad = null;
-    authFailureListeners.forEach((listener) => listener());
+    for (const listener of authFailureListeners) listener();
     previous?.();
   };
 }
@@ -128,7 +128,7 @@ export function loadNaverMaps(
   if (pendingLoad && loadedKey === normalized) return pendingLoad;
 
   loadedKey = normalized;
-  return (pendingLoad = new Promise<NaverMaps>((resolve, reject) => {
+  pendingLoad = new Promise<NaverMaps>((resolve, reject) => {
     const existing = document.querySelector<HTMLScriptElement>(
       'script[data-naver-maps-sdk="true"]',
     );
@@ -184,7 +184,8 @@ export function loadNaverMaps(
       script.dataset.naverMapsKey = normalized;
       document.head.appendChild(script);
     }
-  }));
+  });
+  return pendingLoad;
 }
 
 export function resetNaverMapsLoader() {
