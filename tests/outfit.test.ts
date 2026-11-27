@@ -1,15 +1,15 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import {
   buildOutfit,
-  outfitBand,
   type OutfitInput,
-} from '../lib/domain/outfit';
+  outfitBand,
+} from '../lib/modules/weather/domain/outfit';
 import {
-  WEATHER_REGIONS,
   buildDemoWeather,
   buildWeatherOutfit,
-} from '../lib/domain/weather';
+  WEATHER_REGIONS,
+} from '../lib/modules/weather/domain/weather';
 
 const base: OutfitInput = {
   regionName: '수원시',
@@ -157,7 +157,7 @@ test('해안 시·군은 지역 이름으로 해풍 바람막이를 안내하고
   assert.ok(coastal.includes('시흥시'));
   const siheung = buildWeatherOutfit(
     '시흥시',
-    WEATHER_REGIONS['시흥시'],
+    WEATHER_REGIONS.시흥시,
     { apparentTemperature: 12, windSpeed: 3, precipitation: 0, weatherCode: 1 },
     { tempMax: 15, tempMin: 9, precipitationProbability: 10, weatherCode: 1 },
   );
@@ -166,7 +166,7 @@ test('해안 시·군은 지역 이름으로 해풍 바람막이를 안내하고
 
   const inland = buildWeatherOutfit(
     '가평군',
-    WEATHER_REGIONS['가평군'],
+    WEATHER_REGIONS.가평군,
     { apparentTemperature: 12, windSpeed: 3, precipitation: 0, weatherCode: 1 },
     { tempMax: 15, tempMin: 9, precipitationProbability: 10, weatherCode: 1 },
   );

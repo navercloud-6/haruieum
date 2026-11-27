@@ -1,40 +1,41 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assistantInput } from '../lib/domain/assistant';
+import test from 'node:test';
+import type { AIPort } from '../lib/adapters/naver';
+import type { Capabilities, LimitPort } from '../lib/kernel/ports';
+import { createOperations } from '../lib/modules/assistant/application/operations';
+import { assistantRequests } from '../lib/modules/assistant/domain/assistant';
+import { createBriefing } from '../lib/modules/briefing/application/briefing';
 import {
   BRIEFING_ENDING,
   BRIEFING_KO_LIMIT,
-  briefingOutput,
-  missingNames,
-  composeScript,
-  headFacts,
-  unknownNumbers,
-  withReasons,
-  ruleReason,
-  withoutOwnName,
-  politeEnding,
-  seasonOf,
-  offSeasonWords,
-  foreignItems,
-  tidyHead,
   type BriefingFacts,
   type BriefingHeadFacts,
   briefingFacts,
+  briefingOutput,
+  composeScript,
   fixEnding,
+  foreignItems,
+  headFacts,
+  missingNames,
+  offSeasonWords,
+  politeEnding,
+  ruleReason,
   ruleScript,
+  seasonOf,
   spokenKorean,
-} from '../lib/domain/briefing';
-import { places } from '../lib/domain/catalog';
+  tidyHead,
+  unknownNumbers,
+  withoutOwnName,
+  withReasons,
+} from '../lib/modules/briefing/domain/briefing';
+import { places } from '../lib/modules/catalog/domain/catalog';
+import type { JourneyService } from '../lib/modules/journeys/application/journeys';
 import {
-  WEATHER_REGIONS,
   buildDemoWeather,
   buildWeatherOutfit,
+  WEATHER_REGIONS,
   type WeatherResponse,
-} from '../lib/domain/weather';
-import { createOperations } from '../lib/application/operations';
-import { createBriefing } from '../lib/application/briefing';
-import type { AIPort, Capabilities, LimitPort } from '../lib/application/ports';
-import type { JourneyService } from '../lib/application/journeys';
+} from '../lib/modules/weather/domain/weather';
 
 const now = Date.parse('2026-11-21T03:00:00Z');
 const demo = (region: string) => buildDemoWeather(region, now);
@@ -114,22 +115,19 @@ test('규칙 원고는 날씨→옷차림→준비물→명소 순서로 옷 이
 
 test('도우미 briefing 입력은 날씨와 같은 지역 이름과 ko·en만 허용한다', () => {
   assert.ok(
-    assistantInput.safeParse({
-      action: 'briefing',
+    assistantRequests.briefing.safeParse({
       region: '수원시',
       lang: 'en',
     }).success,
   );
   assert.ok(
-    !assistantInput.safeParse({
-      action: 'briefing',
+    !assistantRequests.briefing.safeParse({
       region: '서울',
       lang: 'ko',
     }).success,
   );
   assert.ok(
-    !assistantInput.safeParse({
-      action: 'briefing',
+    !assistantRequests.briefing.safeParse({
       region: '수원시',
       lang: 'ja',
     }).success,
@@ -208,8 +206,7 @@ test('키가 없으면 규칙 원고만 돌려주고 외부 AI·음성을 호출
     return cold(r);
   });
   const result = briefingOutput.parse(
-    await ops.assistant('owner', {
-      action: 'briefing',
+    await ops.assistant.briefing('owner', {
       region: '가평군',
       lang: 'ko',
     }),
@@ -221,8 +218,7 @@ test('키가 없으면 규칙 원고만 돌려주고 외부 AI·음성을 호출
   assert.match(result.script, /오늘 가평군 날씨부터/);
 
   await assert.rejects(
-    ops.assistant('owner', {
-      action: 'briefing',
+    ops.assistant.briefing('owner', {
       region: '가평군',
       lang: 'en',
     }),
@@ -239,8 +235,7 @@ test('키가 있으면 HCX 원고를 정리해 한국어는 nara, 영어는 번�
     async (r) => cold(r),
   );
   const ko = briefingOutput.parse(
-    await ops.assistant('owner', {
-      action: 'briefing',
+    await ops.assistant.briefing('owner', {
       region: '시흥시',
       lang: 'ko',
     }),
@@ -267,7 +262,7 @@ test('키가 있으면 HCX 원고를 정리해 한국어는 nara, 영어는 번�
     [],
   );
   // 원고가 만들어지면 음성도 바로 미리 만든다(동시에 요청하므로 순서는 보지 않는다).
-  const voice = await ops.assistant('owner', {
+  const voice = await ops.audio('owner', {
     action: 'briefingVoice',
     region: '시흥시',
     lang: 'ko',
@@ -281,7 +276,7 @@ test('키가 있으면 HCX 원고를 정리해 한국어는 nara, 영어는 번�
 
   // 듣기를 다시 눌러도 미리 만든 음성을 쓴다.
   calls.length = 0;
-  await ops.assistant('owner', {
+  await ops.audio('owner', {
     action: 'briefingVoice',
     region: '시흥시',
     lang: 'ko',
@@ -290,15 +285,14 @@ test('키가 있으면 HCX 원고를 정리해 한국어는 nara, 영어는 번�
 
   // 영어는 저장된 한국어 원고를 번역만 하고, 음성은 clara로 미리 만든다.
   const en = briefingOutput.parse(
-    await ops.assistant('owner', {
-      action: 'briefing',
+    await ops.assistant.briefing('owner', {
       region: '시흥시',
       lang: 'en',
     }),
   );
   assert.equal(en.lang, 'en');
   assert.match(en.script, /^Hello!/);
-  await ops.assistant('owner', {
+  await ops.audio('owner', {
     action: 'briefingVoice',
     region: '시흥시',
     lang: 'en',
@@ -321,7 +315,9 @@ test('같은 시·군·언어의 원고와 음성은 10분간 다시 쓰고 그�
     async (r) => cold(r),
   );
   const ask = (action: 'briefing' | 'briefingVoice') =>
-    ops.assistant('owner', { action, region: '수원시', lang: 'ko' });
+    action === 'briefing'
+      ? ops.assistant.briefing('owner', { region: '수원시', lang: 'ko' })
+      : ops.audio('owner', { action, region: '수원시', lang: 'ko' });
   const [a, b] = await Promise.all([ask('briefing'), ask('briefing')]);
   assert.deepEqual(a, b);
   assert.equal(
@@ -364,7 +360,7 @@ test('통합 안내는 도우미 시간당 한도를 함께 쓴다', async () =>
     async () => assert.fail('한도 초과 시 날씨를 부르면 안 된다'),
   );
   await assert.rejects(
-    ops.assistant('owner', { action: 'briefing', region: '전체', lang: 'ko' }),
+    ops.assistant.briefing('owner', { region: '전체', lang: 'ko' }),
     /한도/,
   );
   assert.deepEqual(keys, ['assistant:owner']);
@@ -416,7 +412,7 @@ test('HCX 앞부분에 자료에 없는 숫자가 있으면 1번 다시 요청�
       provider({ clova: true }, retried, [() => '지금은 영하 1.2도예요.']),
       allow,
       weather,
-    ).assistant('owner', { action: 'briefing', region: '수원시', lang: 'ko' }),
+    ).assistant.briefing('owner', { region: '수원시', lang: 'ko' }),
   );
   assert.equal(second.mode, 'clova');
   assert.deepEqual([...retried].sort(), [
@@ -434,7 +430,7 @@ test('HCX 앞부분에 자료에 없는 숫자가 있으면 1번 다시 요청�
       ]),
       allow,
       weather,
-    ).assistant('owner', { action: 'briefing', region: '수원시', lang: 'ko' }),
+    ).assistant.briefing('owner', { region: '수원시', lang: 'ko' }),
   );
   assert.equal(rule.mode, 'rule');
   assert.equal(

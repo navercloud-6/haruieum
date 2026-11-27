@@ -1,10 +1,10 @@
 'use client';
-import { PlaceImage } from './place-image';
-import type { Place } from '@/lib/domain/catalog';
-import type { Capabilities } from '@/lib/application/ports';
-import { PhotoCredit } from './photo-credit';
-import { Modal } from './modal';
+import type { Capabilities } from '@/lib/kernel/ports';
+import type { Place } from '@/lib/modules/catalog/public';
 import { LanguageTools } from './assistant/language-tools';
+import { Modal } from './modal';
+import { PhotoCredit } from './photo-credit';
+import { PlaceImage } from './place-image';
 export function PlaceDetail({
   detail,
   selected,
@@ -111,7 +111,7 @@ export function PlaceDetail({
         <summary>번역·음성 안내 (선택)</summary>
         <LanguageTools
           key={detail.id}
-          placeId={detail.id}
+          place={detail}
           capabilities={capabilities}
         />
       </details>

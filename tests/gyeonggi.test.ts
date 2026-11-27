@@ -1,12 +1,16 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
+import test from 'node:test';
+import { imageConfigDefault } from 'next/dist/shared/lib/image-config';
+import { ImageConfigContext } from 'next/dist/shared/lib/image-config-context.shared-runtime';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { GyeonggiCityExplorer } from '../components/gyeonggi-city-explorer';
-import { gyeonggiCities, gyeonggiMap } from '../lib/domain/gyeonggi';
-import { places } from '../lib/domain/catalog';
-import { ImageConfigContext } from 'next/dist/shared/lib/image-config-context.shared-runtime';
-import { imageConfigDefault } from 'next/dist/shared/lib/image-config';
+import { QueryProvider } from '../components/query-provider';
+import { places } from '../lib/modules/catalog/domain/catalog';
+import {
+  gyeonggiCities,
+  gyeonggiMap,
+} from '../lib/modules/catalog/domain/gyeonggi';
 
 test('행정구를 병합한 경기도 경계 31개와 관광지의 시·군 식별자가 대응한다', () => {
   const cityIds = new Set(gyeonggiCities.map((city) => city.id));
@@ -20,7 +24,9 @@ test('행정구를 병합한 경기도 경계 31개와 관광지의 시·군 식
   for (const city of gyeonggiCities) {
     assert.match(city.id, /^41\d{3}$/);
     assert.match(city.path, /^M[\d.,LZM-]+Z$/);
-    const coordinates = city.path.match(/-?\d+(?:\.\d+)?/g)!.map(Number);
+    const values = city.path.match(/-?\d+(?:\.\d+)?/g);
+    assert.ok(values);
+    const coordinates = values.map(Number);
     assert.ok(coordinates.length >= 8 && coordinates.length % 2 === 0);
     for (let index = 0; index < coordinates.length; index += 2) {
       assert.ok(coordinates[index] >= 0 && coordinates[index] <= 800);
@@ -50,17 +56,23 @@ test('도시 관광지 패널은 시흥 자료를 다른 도시에 표시하지 
             ],
           },
         },
-        createElement(GyeonggiCityExplorer, {
-          places: catalog,
-          selectedCityId,
-          selection: [places[0].id],
-          onSelectCity() {},
-          onDetail() {},
-          onToggle() {},
-        }),
+        createElement(
+          QueryProvider,
+          null,
+          createElement(GyeonggiCityExplorer, {
+            places: catalog,
+            selectedCityId,
+            selection: [places[0].id],
+            onSelectCity() {},
+            onDetail() {},
+            onToggle() {},
+          }),
+        ),
       ),
     );
-    return markup.match(/<aside\b[\s\S]*?<\/aside>/)![0];
+    const panel = markup.match(/<aside\b[\s\S]*?<\/aside>/);
+    assert.ok(panel);
+    return panel[0];
   };
   const siheung = render('41390');
   assert.equal([...siheung.matchAll(/<li>/g)].length, 20);

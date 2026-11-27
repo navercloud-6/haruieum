@@ -1,17 +1,17 @@
 'use client';
 import Image from 'next/image';
-import type { RefObject } from 'react';
-import type { Place } from '@/lib/domain/catalog';
+import { memo, type RefObject, useMemo } from 'react';
+import type { Place } from '@/lib/modules/catalog/public';
+import {
+  placeLabelBadges,
+  QUICK_SEARCH_CHIPS,
+} from '@/lib/modules/catalog/public';
 import {
   RECOMMENDATION_STOP_LIMIT,
   type Recommendation,
-} from '@/lib/domain/contracts';
-import {
-  QUICK_SEARCH_CHIPS,
-  placeLabelBadges,
-} from '@/lib/domain/place-labels';
+} from '@/lib/modules/recommendation/public';
 
-function SearchPlaceItem({
+const SearchPlaceItem = memo(function SearchPlaceItem({
   place,
   selected,
   order,
@@ -60,7 +60,7 @@ function SearchPlaceItem({
       </button>
     </li>
   );
-}
+});
 
 export function AiTravelSearch({
   aiEnabled,
@@ -115,7 +115,8 @@ export function AiTravelSearch({
 }) {
   const trimmed = query.trim();
   const hasFilter = trimmed !== '' || region !== '전체' || result !== null;
-  const byId = new Map(places.map((p) => [p.id, p]));
+  const byId = useMemo(() => new Map(places.map((p) => [p.id, p])), [places]);
+  const selectionSet = useMemo(() => new Set(selection), [selection]);
   const quickPreview =
     trimmed && !result ? filtered.slice(0, RECOMMENDATION_STOP_LIMIT) : [];
 
@@ -204,9 +205,8 @@ export function AiTravelSearch({
           </button>
         </div>
 
-        <div
+        <fieldset
           className="suggestions ai-search-chips"
-          role="group"
           aria-label="빠른 테마 검색"
         >
           {QUICK_SEARCH_CHIPS.map((chip) => {
@@ -232,7 +232,7 @@ export function AiTravelSearch({
               내 저장 취향
             </button>
           )}
-        </div>
+        </fieldset>
 
         {!ready && (
           <div className="inline-status" role="status">
@@ -285,7 +285,7 @@ export function AiTravelSearch({
                 <SearchPlaceItem
                   key={place.id}
                   place={place}
-                  selected={selection.includes(place.id)}
+                  selected={selectionSet.has(place.id)}
                   onDetail={onDetail}
                   onToggle={onToggle}
                 />
@@ -334,7 +334,7 @@ export function AiTravelSearch({
                 <SearchPlaceItem
                   key={place.id}
                   place={place}
-                  selected={selection.includes(place.id)}
+                  selected={selectionSet.has(place.id)}
                   onDetail={onDetail}
                   onToggle={onToggle}
                   order={index + 1}

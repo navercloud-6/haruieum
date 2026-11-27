@@ -1,42 +1,53 @@
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import type { IdentityPort } from './kernel/ports';
+import { naver } from './adapters/naver';
+import { naverMapClientId } from './adapters/naver-map';
+import { limits } from './adapters/postgres';
+import { createOperations } from './modules/assistant/api';
+import { createBriefing } from './modules/briefing/api';
+import { naverLogin } from './modules/identity/adapters/naver-login';
+import {
+  createAuthRepository,
+  sessionRepository,
+} from './modules/identity/adapters/postgres';
+import { createAuth, createSession } from './modules/identity/api';
 import {
   journeyRepository,
-  sessionRepository,
-  limits,
-  authRepository,
-} from './adapters/postgres';
-import { identity } from './adapters/identity';
-import { naver } from './adapters/naver';
-import { liveWeather, liveCityWeather } from './adapters/open-meteo';
-import { createCityWeather } from './application/city-weather';
+  transferOwnership,
+} from './modules/journeys/adapters/postgres';
+import { createJourneys } from './modules/journeys/api';
+import { naverSearch } from './modules/restaurants/adapters/naver-search';
 import {
   createPlaceReviews,
   createRestaurants,
-} from './application/restaurants';
-import { naverSearch } from './adapters/naver-search';
-import { createJourneys } from './application/journeys';
-import { createSession } from './application/session';
-import { createAssistant } from './application/assistant';
-import { createRecommendation } from './application/recommendation';
-import { createOperations } from './application/operations';
-import { createBriefing } from './application/briefing';
-import { createAlerts } from './application/alerts';
-import { kmaAlerts } from './adapters/kma-alerts';
-import { createWeather } from './application/weather';
-import { createAuth } from './application/auth';
-import { naverLogin } from './adapters/naver-login';
-import { naverMapClientId } from './adapters/naver-map';
+} from './modules/restaurants/api';
+import { kmaAlerts } from './modules/weather/adapters/kma-alerts';
+import {
+  liveCityWeather,
+  liveWeather,
+} from './modules/weather/adapters/open-meteo';
+import {
+  createAlerts,
+  createCityWeather,
+  createWeather,
+} from './modules/weather/api';
+
+export const identity: IdentityPort = {
+  id: randomUUID,
+  now: Date.now,
+  token: () => randomBytes(32).toString('hex'),
+  digest: (token) => createHash('sha256').update(token).digest('hex'),
+};
 
 function createServerContainer() {
   const journeyService = createJourneys(journeyRepository, identity);
   const resolveSession = createSession(sessionRepository, identity);
   const auth = createAuth(
-    authRepository,
+    createAuthRepository(transferOwnership),
     sessionRepository,
     identity,
     naverLogin,
   );
-  const { guide, proposeEdit } = createAssistant(naver);
-  const recommend = createRecommendation(naver, identity.now);
   const fetchWeather = createWeather({
     now: identity.now,
     demo: () => process.env.WEATHER_MODE === 'demo',
@@ -67,9 +78,6 @@ function createServerContainer() {
     journeyService,
     resolveSession,
     auth,
-    guide,
-    proposeEdit,
-    recommend,
     fetchWeather,
     fetchRestaurants,
     fetchAlerts,
@@ -83,15 +91,12 @@ type ServerContainer = ReturnType<typeof createServerContainer>;
 const globalServer = globalThis as unknown as {
   tourpassServer?: ServerContainer;
 };
-const server = (globalServer.tourpassServer ??= createServerContainer());
+globalServer.tourpassServer ??= createServerContainer();
+const server = globalServer.tourpassServer;
 
 export const {
-  journeyService,
   resolveSession,
   auth,
-  guide,
-  proposeEdit,
-  recommend,
   fetchWeather,
   fetchRestaurants,
   fetchAlerts,
@@ -105,7 +110,8 @@ export const {
   getJourney,
   applyEdit,
   photoFor,
+  hasPhoto,
   savePhoto,
-} = journeyService;
+} = server.journeyService;
 export const capabilities = naver.capabilities;
 export { naverMapClientId };

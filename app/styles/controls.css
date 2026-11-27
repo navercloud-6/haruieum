@@ -1,0 +1,290 @@
+/* Unified UX affordances: form counters, pagination, modal actions, status chips */
+.label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  margin-bottom: 7px;
+}
+form > .label-row:first-child {
+  margin-top: 0;
+}
+.label-row label {
+  margin: 0;
+}
+.char-count {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.catalog-heading {
+  margin-bottom: 18px;
+}
+.catalog-heading h2 {
+  font-size: clamp(22px, 2.5vw, 28px);
+  margin-bottom: 6px;
+}
+.catalog-heading p {
+  font-size: 14px;
+  color: var(--muted);
+  margin-bottom: 0;
+}
+.catalog-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-top: 28px;
+}
+.modal-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 20px;
+}
+.modal-actions > button {
+  flex: 1 1 160px;
+}
+.builder-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+.inline-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: var(--radius-control);
+  background: var(--brand-gradient-soft);
+  color: var(--ink);
+  font-size: 13px;
+}
+.saved-top-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.saved-top-meta .pill {
+  margin-bottom: 0;
+}
+.saved-progress {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--brand-ink);
+  font-variant-numeric: tabular-nums;
+}
+.preference-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.preference-heading h2 {
+  margin-bottom: 0;
+}
+.status-chip {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--success-bg);
+  color: var(--success-ink);
+}
+.status-chip.dirty {
+  background: #fdf3df;
+  color: #7d4e08;
+}
+.rating-picker {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.rating-chip {
+  cursor: pointer;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 48px;
+  padding: 6px 4px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  transition:
+    background var(--dur-short) var(--ease-out),
+    border-color var(--dur-short) var(--ease-out),
+    color var(--dur-short) var(--ease-out);
+}
+.rating-chip:focus-within {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+.rating-chip > span {
+  font-size: 11px;
+  letter-spacing: -1px;
+  color: #d68b1f;
+}
+.rating-chip:hover:not(.active) {
+  background: var(--brand-soft);
+  border-color: var(--brand);
+  color: var(--brand-ink);
+}
+.rating-chip.active {
+  background: var(--brand-soft);
+  border-color: var(--brand);
+  color: var(--brand-ink);
+}
+.poster-ocr-box.is-disabled {
+  background: var(--surface-subtle);
+  border-style: dashed;
+}
+.poster-ocr-box.is-disabled .tool-actions {
+  opacity: 0.72;
+}
+.session-status {
+  justify-content: space-between;
+}
+
+@media (max-width: 960px) {
+  .city-explorer-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .city-places-panel {
+    height: auto;
+    min-height: 360px;
+  }
+  .city-place-list {
+    flex: none;
+    max-height: 480px;
+  }
+  .city-places-empty {
+    min-height: 300px;
+  }
+  .city-explorer-region-count {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .city-explorer {
+    --city-map-height: 560px;
+    padding-top: 0;
+    margin-bottom: 32px;
+  }
+  .city-explorer-heading h2 {
+    font-size: 22px;
+  }
+  .city-explorer-heading p {
+    font-size: 13px;
+  }
+  .gyeonggi-map-panel {
+    height: auto;
+    min-height: var(--city-map-height);
+  }
+  .gyeonggi-map-heading {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 18px 16px 10px;
+  }
+  .gyeonggi-map-weather {
+    position: static;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 12px;
+    width: 100%;
+    padding: 8px 12px;
+    box-shadow: none;
+    text-align: left;
+  }
+  .city-weather-location {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .city-weather-reading {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 2px 6px;
+  }
+  .city-weather-meta {
+    grid-column: 1;
+    grid-row: 2;
+    min-width: 0;
+  }
+  .city-weather-message {
+    grid-column: 1 / -1;
+    max-width: 150px;
+  }
+  .city-weather-unknown {
+    width: 24px;
+    height: 24px;
+    font-size: 20px;
+  }
+  .city-weather-retry {
+    grid-column: 1 / -1;
+    justify-self: start;
+    min-height: 44px;
+  }
+  .gyeonggi-map-weather-icon {
+    width: 24px;
+    height: 24px;
+  }
+  .gyeonggi-map-weather strong {
+    font-size: 21px;
+  }
+  .gyeonggi-map-svg {
+    flex: none;
+    height: clamp(320px, 80vw, 420px);
+  }
+  .gyeonggi-map-guidance {
+    margin-inline: 16px;
+  }
+  .gyeonggi-map-controls {
+    margin-inline: 16px;
+    gap: 8px;
+  }
+  .gyeonggi-map-controls label {
+    flex-basis: 180px;
+  }
+  .gyeonggi-map-controls select {
+    font-size: 13px;
+  }
+  .gyeonggi-map-controls button {
+    font-size: 12px;
+  }
+  .gyeonggi-map-credit {
+    margin-inline: 16px;
+    font-size: 12px;
+  }
+  .city-places-heading {
+    padding: 20px 18px 16px;
+  }
+  .city-place-add {
+    min-height: 44px;
+    padding: 8px 14px;
+  }
+  .rating-picker {
+    gap: 6px;
+  }
+}

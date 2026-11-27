@@ -1,18 +1,19 @@
-import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { journeyInput, recommendationOutput } from '../lib/domain/contracts';
-import { openApiDocument } from '../lib/adapters/openapi';
-import { GET as getScalarDocs } from '../app/api/docs/route';
-import { GET as getWeatherRoute } from '../app/api/weather/route';
-import { fetchWeather } from '../lib/server';
-import { WEATHER_REGIONS } from '../lib/domain/weather';
-import { gyeonggiCities } from '../lib/domain/gyeonggi';
-import { places, placeIds } from '../lib/domain/catalog';
-import { journeys, saveJourney, saveRecord } from '../lib/server';
-import { recommend } from '../lib/server';
+import test, { after, before } from 'node:test';
+import { naver } from '../lib/adapters/naver';
 import { consumeLimit } from '../lib/adapters/postgres';
-import { ApplicationError } from '../lib/domain/errors';
+import { ApplicationError } from '../lib/kernel/errors';
+import { audioInput } from '../lib/modules/assistant/domain/assistant';
+import { placeIds, places } from '../lib/modules/catalog/domain/catalog';
+import { gyeonggiCities } from '../lib/modules/catalog/domain/gyeonggi';
+import { journeyInput } from '../lib/modules/journeys/domain/contracts';
+import { createRecommendation } from '../lib/modules/recommendation/application/recommendation';
+import { recommendationOutput } from '../lib/modules/recommendation/domain/contracts';
+import { WEATHER_REGIONS } from '../lib/modules/weather/domain/weather';
+import { fetchWeather, journeys, saveJourney, saveRecord } from '../lib/server';
 import { setupTestSchema } from './helpers/pg';
+
+const recommend = createRecommendation(naver);
 
 let dbCtx: Awaited<ReturnType<typeof setupTestSchema>> | undefined;
 before(async () => {
@@ -98,7 +99,8 @@ test('키 없는 데모는 지역을 제한하고 만족도를 반영한다', as
   try {
     const preferred = places.find((place) =>
       place.labels.styles.includes('휴식'),
-    )!;
+    );
+    assert.ok(preferred);
     const r = await recommend('조용한 여행', preferred.region, [
       { placeId: preferred.id, rating: 5 },
     ]);
@@ -129,7 +131,7 @@ test('CLOVA 요청 계약과 응답 오류를 모의 응답으로 검증한다',
     let firstCandidateId = places[0].id;
     globalThis.fetch = async (url, options) => {
       assert.equal(
-        (options?.headers as Record<string, string>).Authorization,
+        new Headers(options?.headers).get('Authorization'),
         'Bearer test-key',
       );
       assert.equal(options?.redirect, 'error');
@@ -251,39 +253,25 @@ test('CLOVA 요청 계약과 응답 오류를 모의 응답으로 검증한다',
     else delete process.env.CLOVA_STUDIO_API_KEY;
   }
 });
-test('OpenAPI 3.1 명세와 Scalar 핸들러가 핵심 경로와 스키마를 노출한다', async () => {
-  assert.equal(openApiDocument.openapi, '3.1.0');
-  for (const path of [
-    '/api/session',
-    '/api/journeys',
-    '/api/recommend',
-    '/api/assistant',
-    '/api/photos',
-    '/api/poster',
-    '/api/weather',
-    '/api/openapi',
-    '/api/docs',
-  ])
-    assert.ok(path in openApiDocument.paths, `${path} 경로 누락`);
-  for (const schema of [
-    'JourneyInput',
-    'RecordInput',
-    'RecommendationInput',
-    'RecommendationOutput',
-    'EditOutput',
-    'PosterOutput',
-    'WeatherResponse',
-  ])
-    assert.ok(
-      schema in openApiDocument.components.schemas,
-      `${schema} 스키마 누락`,
-    );
-  const res = await getScalarDocs();
-  assert.equal(res.status, 200);
-  assert.match(res.headers.get('content-type') || '', /text\/html/i);
-  const html = await res.text();
-  assert.match(html, /\/api\/openapi/);
-  assert.match(html, /createApiReference/);
+test('음성 요청은 장소 음성과 통합 안내만 허용한다', () => {
+  assert.ok(
+    audioInput.safeParse({ action: 'voice', placeId: 'PLACE_REAL_001' })
+      .success,
+  );
+  assert.ok(
+    audioInput.safeParse({
+      action: 'briefingVoice',
+      region: '수원시',
+      lang: 'ko',
+    }).success,
+  );
+  assert.ok(
+    !audioInput.safeParse({ action: 'briefing', region: '수원시', lang: 'ko' })
+      .success,
+  );
+  assert.ok(
+    !audioInput.safeParse({ action: 'voice', placeId: 'unknown' }).success,
+  );
 });
 test('경기 날씨 API는 실시간 Open-Meteo 파싱, 오프라인 데모 폴백, 권역 검증을 수행한다', async () => {
   const oldFetch = globalThis.fetch;
@@ -349,10 +337,7 @@ test('경기 날씨 API는 실시간 Open-Meteo 파싱, 오프라인 데모 폴�
     for (const city of gyeonggiCities)
       assert.ok(city.name in WEATHER_REGIONS, `${city.name} 날씨 지역 누락`);
 
-    const badRes = await getWeatherRoute(
-      new Request('http://127.0.0.1:3100/api/weather?region=없는지역'),
-    );
-    assert.equal(badRes.status, 400);
+    await assert.rejects(fetchWeather('없는지역'));
   } finally {
     globalThis.fetch = oldFetch;
   }

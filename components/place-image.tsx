@@ -1,8 +1,8 @@
 'use client';
 
 import Image from 'next/image';
-import { useState, type ReactNode } from 'react';
-import type { Place } from '@/lib/domain/catalog';
+import { type ReactNode, useState } from 'react';
+import type { Place } from '@/lib/modules/catalog/public';
 
 export function PlaceImage({
   image,

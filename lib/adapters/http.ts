@@ -1,14 +1,16 @@
 import { cookies } from 'next/headers';
 import { ZodError } from 'zod';
-import { resolveSession } from '@/lib/server';
-import { ApplicationError } from '@/lib/domain/errors';
+import { ApplicationError } from '@/lib/kernel/errors';
+import { auth, resolveSession } from '@/lib/server';
 
 export const sessionCookie = 'tourpass-session';
 export const oauthStateCookie = 'tourpass-oauth-state';
 export const cookieOptions = (maxAge = 30 * 86400) => ({
   httpOnly: true,
   sameSite: 'lax' as const,
-  secure: process.env.COOKIE_SECURE === 'true',
+  secure:
+    process.env.COOKIE_SECURE === 'true' ||
+    /^https:\/\//i.test(process.env.APP_ORIGIN ?? ''),
   path: '/',
   maxAge,
 });
@@ -31,6 +33,21 @@ export async function session(create = false) {
   if (token) jar.set(sessionCookie, token, cookieOptions());
   return owner;
 }
+export async function sessionStatus() {
+  return auth.status((await cookies()).get(sessionCookie)?.value);
+}
+
+export async function logout() {
+  const jar = await cookies();
+  jar.set(
+    sessionCookie,
+    await auth.logout(jar.get(sessionCookie)?.value),
+    cookieOptions(),
+  );
+  jar.set(oauthStateCookie, '', cookieOptions(0));
+  return { ok: true };
+}
+
 export function checkOrigin(request: Request) {
   const expected = process.env.APP_ORIGIN || new URL(request.url).origin;
   if (request.headers.get('origin') !== expected)
@@ -62,7 +79,10 @@ export async function readBody(
 }
 
 export async function jsonBody(request: Request, maximum = 8192) {
-  if (!request.headers.get('content-type')?.includes('application/json'))
+  if (
+    request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !==
+    'application/json'
+  )
     throw new ApplicationError('UNSUPPORTED_MEDIA', 'JSON 요청이 필요합니다.');
   const body = await readBody(request, maximum, {
     missing: '입력이 필요합니다.',
@@ -87,7 +107,7 @@ const statuses = {
   UNAVAILABLE: 503,
   UPSTREAM_TIMEOUT: 504,
 } as const;
-function isZodError(error: unknown): boolean {
+export function isZodError(error: unknown): boolean {
   return (
     error instanceof ZodError ||
     (error instanceof Error &&
@@ -98,6 +118,12 @@ function isZodError(error: unknown): boolean {
 }
 export const noStoreJson = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
+
+export function toResponseBytes(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
+  return bytes.buffer instanceof ArrayBuffer
+    ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    : new Uint8Array(bytes);
+}
 
 export function failure(error: unknown) {
   if (error instanceof ApplicationError)

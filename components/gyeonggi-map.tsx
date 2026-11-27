@@ -1,11 +1,12 @@
 'use client';
-import { useId } from 'react';
+import { memo, useId } from 'react';
+import { gyeonggiCities, gyeonggiMap } from '@/lib/modules/catalog/public';
+import { DEFAULT_WEATHER_CITY_ID } from '@/lib/modules/weather/public';
 import { CityWeatherBadge } from './city-weather-badge';
-import { DEFAULT_WEATHER_CITY_ID } from '@/lib/domain/city-weather';
-import { gyeonggiCities, gyeonggiMap } from '@/lib/domain/gyeonggi';
+import { mapButton } from './map-button';
 
 /** 경기도 시·군 선택 지도(경기 둘러보기·오늘의 안내에서 함께 쓴다). */
-export function GyeonggiMapPanel({
+export const GyeonggiMapPanel = memo(function GyeonggiMapPanel({
   selectedCityId,
   onSelectCity,
 }: {
@@ -24,7 +25,6 @@ export function GyeonggiMapPanel({
       <svg
         className="gyeonggi-map-svg"
         viewBox={gyeonggiMap.viewBox}
-        role="group"
         aria-label="경기도 시·군 선택 지도"
       >
         <defs>
@@ -33,7 +33,11 @@ export function GyeonggiMapPanel({
             <stop offset="100%" stopColor="#04d1c9" />
           </linearGradient>
         </defs>
-        <g className="gyeonggi-map-context" aria-hidden="true">
+        <svg
+          className="gyeonggi-map-context"
+          focusable="false"
+          aria-hidden="true"
+        >
           <path d={gyeonggiMap.context.path} fillRule="evenodd" />
           <text
             x={gyeonggiMap.context.label[0]}
@@ -41,7 +45,7 @@ export function GyeonggiMapPanel({
           >
             서울
           </text>
-        </g>
+        </svg>
         {gyeonggiCities.map((item) => (
           <path
             key={item.id}
@@ -58,22 +62,19 @@ export function GyeonggiMapPanel({
                 : undefined
             }
             data-city-id={item.id}
-            role="button"
-            tabIndex={0}
             aria-label={`${item.name} 선택`}
-            aria-pressed={item.id === selectedCityId}
-            onClick={() => onSelectCity(item.id)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                onSelectCity(item.id);
-              }
-            }}
+            {...mapButton(item.id === selectedCityId, () =>
+              onSelectCity(item.id),
+            )}
           >
             <title>{item.name}</title>
           </path>
         ))}
-        <g className="gyeonggi-map-labels" aria-hidden="true">
+        <svg
+          className="gyeonggi-map-labels"
+          focusable="false"
+          aria-hidden="true"
+        >
           {gyeonggiCities.map((item) => (
             <text
               key={item.id}
@@ -84,7 +85,7 @@ export function GyeonggiMapPanel({
               {item.shortName}
             </text>
           ))}
-        </g>
+        </svg>
       </svg>
       <div className="gyeonggi-map-guidance">
         <svg
@@ -143,4 +144,4 @@ export function GyeonggiMapPanel({
       </p>
     </div>
   );
-}
+});

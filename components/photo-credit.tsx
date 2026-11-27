@@ -1,4 +1,4 @@
-import type { Place } from '@/lib/domain/catalog';
+import type { Place } from '@/lib/modules/catalog/public';
 
 export function PhotoCredit({ image }: { image: NonNullable<Place['image']> }) {
   return (

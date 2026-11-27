@@ -1,20 +1,23 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createCache } from '../lib/application/cache';
-import { createOperations } from '../lib/application/operations';
-import { createRecommendation } from '../lib/application/recommendation';
-import { createWeather } from '../lib/application/weather';
-import { createAlerts } from '../lib/application/alerts';
-import { createPlaceReviews } from '../lib/application/restaurants';
-import { buildDemoWeather, type WeatherResponse } from '../lib/domain/weather';
-import type { Journey } from '../lib/domain/contracts';
-import type {
-  AIPort,
-  AlertPort,
-  LimitPort,
-  RestaurantSearchPort,
-} from '../lib/application/ports';
-import type { JourneyService } from '../lib/application/journeys';
+import test from 'node:test';
+import type { AIPort } from '../lib/adapters/naver';
+import { createCache } from '../lib/kernel/cache';
+import type { LimitPort } from '../lib/kernel/ports';
+import { createOperations } from '../lib/modules/assistant/application/operations';
+import type { JourneyService } from '../lib/modules/journeys/application/journeys';
+import type { Journey } from '../lib/modules/journeys/domain/contracts';
+import { createRecommendation } from '../lib/modules/recommendation/application/recommendation';
+import type { RestaurantSearchPort } from '../lib/modules/restaurants/application/restaurants';
+import { createPlaceReviews } from '../lib/modules/restaurants/application/restaurants';
+import {
+  type AlertPort,
+  createAlerts,
+} from '../lib/modules/weather/application/alerts';
+import { createWeather } from '../lib/modules/weather/application/weather';
+import {
+  buildDemoWeather,
+  type WeatherResponse,
+} from '../lib/modules/weather/domain/weather';
 
 test('공용 캐시는 TTL 만료·LRU 용량 제한·동시 요청 병합을 적용하고 실패·제외 값은 저장하지 않는다', async () => {
   let clock = 0;
@@ -136,13 +139,11 @@ test('정적 장소 번역·음성은 서버에서 24시간 캐시·동시 요�
 
   // 장소 번역: 동시 요청 병합
   const [t1, t2] = await Promise.all([
-    ops.assistant('user-a', {
-      action: 'translate',
+    ops.assistant.translate('user-a', {
       placeId: 'PLACE_REAL_001',
       target: 'en',
     }),
-    ops.assistant('user-b', {
-      action: 'translate',
+    ops.assistant.translate('user-b', {
       placeId: 'PLACE_REAL_001',
       target: 'en',
     }),
@@ -152,8 +153,7 @@ test('정적 장소 번역·음성은 서버에서 24시간 캐시·동시 요�
 
   // 캐시 히트 시 다른 사용자도 한도 미차감·외부 미호출
   const consumedBefore = consumed.length;
-  await ops.assistant('user-c', {
-    action: 'translate',
+  await ops.assistant.translate('user-c', {
     placeId: 'PLACE_REAL_001',
     target: 'en',
   });
@@ -161,13 +161,11 @@ test('정적 장소 번역·음성은 서버에서 24시간 캐시·동시 요�
   assert.equal(calls.filter((c) => c.startsWith('translate:en')).length, 1);
 
   // 개인 여행 번역은 캐시하지 않는다.
-  await ops.assistant('user-a', {
-    action: 'translate',
+  await ops.assistant.translate('user-a', {
     journeyId: journey.id,
     target: 'en',
   });
-  await ops.assistant('user-a', {
-    action: 'translate',
+  await ops.assistant.translate('user-a', {
     journeyId: journey.id,
     target: 'en',
   });
@@ -178,18 +176,18 @@ test('정적 장소 번역·음성은 서버에서 24시간 캐시·동시 요�
 
   // 장소 음성: 동시 요청 병합 + 캐시 히트 시 한도 미차감
   const [v1, v2] = await Promise.all([
-    ops.assistant('user-a', { action: 'voice', placeId: 'PLACE_REAL_001' }),
-    ops.assistant('user-b', { action: 'voice', placeId: 'PLACE_REAL_001' }),
+    ops.audio('user-a', { action: 'voice', placeId: 'PLACE_REAL_001' }),
+    ops.audio('user-b', { action: 'voice', placeId: 'PLACE_REAL_001' }),
   ]);
   assert.ok(v1 instanceof Uint8Array && v2 instanceof Uint8Array);
   assert.equal(calls.filter((c) => c === 'voice').length, 1);
   const voiceConsumedBefore = consumed.length;
-  await ops.assistant('user-c', { action: 'voice', placeId: 'PLACE_REAL_001' });
+  await ops.audio('user-c', { action: 'voice', placeId: 'PLACE_REAL_001' });
   assert.equal(consumed.length, voiceConsumedBefore);
 
   // 24시간 경과 후에는 새로 호출한다.
   clock = 25 * 60 * 60 * 1000;
-  await ops.assistant('user-c', { action: 'voice', placeId: 'PLACE_REAL_001' });
+  await ops.audio('user-c', { action: 'voice', placeId: 'PLACE_REAL_001' });
   assert.equal(calls.filter((c) => c === 'voice').length, 2);
 });
 

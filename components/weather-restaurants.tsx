@@ -1,6 +1,7 @@
 'use client';
-import { restaurantsResponseSchema } from '@/lib/domain/restaurants';
-import { ErrorText, useRegionQuery } from './assistant/shared';
+import { useQuery } from '@tanstack/react-query';
+import { type Outputs, orpc } from '@/lib/adapters/orpc-client';
+import { ErrorText, regionOptions } from './assistant/shared';
 
 const mapSearch = (name: string, region: string) =>
   `https://map.naver.com/p/search/${encodeURIComponent(
@@ -16,10 +17,10 @@ export function WeatherRestaurants({
   // 안내 음성과 같은 개수·순서만 보여 줄 때 쓴다.
   limit?: number;
 }) {
-  const { data, error } = useRegionQuery(
-    '/api/restaurants',
-    region,
-    restaurantsResponseSchema,
+  const { data, error } = useQuery(
+    orpc.restaurants.queryOptions(
+      regionOptions<Outputs['restaurants']>(region),
+    ),
   );
   const loading = !data && !error;
   return (
@@ -33,7 +34,7 @@ export function WeatherRestaurants({
         <span className="pill">NAVER 지역 검색·블로그 후기</span>
       </div>
       {loading && <p className="fine">맛집을 찾는 중…</p>}
-      <ErrorText text={error ?? ''} />
+      <ErrorText text={error?.message ?? ''} />
       {data?.message && <p className="fine">{data.message}</p>}
       {data && data.items.length > 0 && (
         <ul className="weather-restaurant-list">

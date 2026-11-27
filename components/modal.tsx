@@ -28,6 +28,12 @@ export function Modal({
         e.preventDefault();
         onClose();
       }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && !e.defaultPrevented) {
+          e.preventDefault();
+          onClose();
+        }
+      }}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -39,7 +45,7 @@ export function Modal({
             className="icon-button"
             onClick={onClose}
             aria-label="닫기"
-            autoFocus
+            type="button"
           >
             ×
           </button>

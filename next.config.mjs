@@ -18,6 +18,11 @@ const config = {
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'X-Frame-Options', value: 'DENY' },
+          {
+            key: 'Content-Security-Policy',
+            value:
+              "base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self' https://nid.naver.com",
+          },
         ],
       },
       {

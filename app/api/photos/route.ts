@@ -1,27 +1,27 @@
-import { placeIdSchema } from '@/lib/domain/contracts';
-import { checkOrigin, session, failure } from '@/lib/adapters/http';
-import { safeImage } from '@/lib/adapters/images';
-import { photoFor, operations } from '@/lib/server';
-import { ApplicationError } from '@/lib/domain/errors';
 import { z } from 'zod';
+import {
+  checkOrigin,
+  failure,
+  noStoreJson,
+  session,
+  toResponseBytes,
+} from '@/lib/adapters/http';
+import { safeImage } from '@/lib/adapters/images';
+import { ApplicationError } from '@/lib/kernel/errors';
+import { placeIdSchema } from '@/lib/modules/catalog/public';
+import { operations, photoFor } from '@/lib/server';
 
 const query = z.object({ journey: z.string().uuid(), place: placeIdSchema });
 export const runtime = 'nodejs';
 export async function GET(request: Request) {
   try {
     const owner = await session();
-    const q = query.parse(
-      Object.fromEntries(new URL(request.url).searchParams),
-    );
+    const { searchParams } = new URL(request.url);
+    const q = query.parse(Object.fromEntries(searchParams));
     const photo = await photoFor(owner, q.journey, q.place);
-    if (new URL(request.url).searchParams.has('metadata'))
-      return Response.json(
-        { exists: Boolean(photo) },
-        { headers: { 'Cache-Control': 'private, no-store' } },
-      );
     if (!photo)
       throw new ApplicationError('NOT_FOUND', '저장한 사진이 없습니다.');
-    return new Response(new Uint8Array(photo.image), {
+    return new Response(toResponseBytes(photo.image), {
       headers: {
         'Content-Type': 'image/jpeg',
         'Cache-Control': 'private, no-store',
@@ -39,7 +39,7 @@ export async function POST(request: Request) {
     const q = query.parse(
       Object.fromEntries(new URL(request.url).searchParams),
     );
-    return Response.json({
+    return noStoreJson({
       journey: await operations.uploadPhoto(owner, q.journey, q.place, () =>
         safeImage(request),
       ),

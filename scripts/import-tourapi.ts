@@ -11,6 +11,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 import mapData from '../data/gyeonggi-map.json';
 
 type TourRecord = Record<string, string>;
+type TourBody = {
+  items?: { item?: TourRecord[] };
+  totalCount?: number | string;
+};
+type TourResponse = {
+  header?: { resultCode?: string };
+  body?: TourBody;
+};
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const sourceUrl = 'https://www.data.go.kr/data/15101578/openapi.do';
 const priorityNames = `
@@ -133,34 +141,35 @@ export function selectRecords(
   cityId: string,
   limit = 20,
 ): TourRecord[] {
-  const score = (item: TourRecord) => {
+  const scored: { item: TourRecord; name: string; score: number }[] = [];
+  for (const item of items) {
+    if (cityForRecord(item)?.id !== cityId || !validRecord(item)) continue;
     const name = normalizedName(item);
     const priority = priorityNames.findIndex((part) => name.includes(part));
-    return (
+    const score =
       (priority >= 0 ? 10000 - priority : 0) +
       (item.contenttypeid === '12' ? 20 : 0) +
       (reusablePhoto(item) ? 10 : 0) -
-      (/도서관|문화원|체육공원/.test(name) ? 30 : 0)
-    );
-  };
+      (/도서관|문화원|체육공원/.test(name) ? 30 : 0);
+    scored.push({ item, name, score });
+  }
+  scored.sort(
+    (a, b) =>
+      b.score - a.score ||
+      a.item.title.localeCompare(b.item.title, 'ko') ||
+      a.item.contentid.localeCompare(b.item.contentid),
+  );
   const names = new Set<string>();
   const ids = new Set<string>();
-  return items
-    .filter((item) => validRecord(item) && cityForRecord(item)?.id === cityId)
-    .sort(
-      (a, b) =>
-        score(b) - score(a) ||
-        a.title.localeCompare(b.title, 'ko') ||
-        a.contentid.localeCompare(b.contentid),
-    )
-    .filter((item) => {
-      const name = normalizedName(item);
-      if (names.has(name) || ids.has(item.contentid)) return false;
-      names.add(name);
-      ids.add(item.contentid);
-      return true;
-    })
-    .slice(0, limit);
+  const out: TourRecord[] = [];
+  for (const { item, name } of scored) {
+    if (names.has(name) || ids.has(item.contentid)) continue;
+    names.add(name);
+    ids.add(item.contentid);
+    out.push(item);
+    if (out.length === limit) break;
+  }
+  return out;
 }
 
 export function toPlace(item: TourRecord, checkedOn: string) {
@@ -231,7 +240,10 @@ export async function importTourApi() {
   const cacheRoot = resolve(root, '.runtime', 'tourapi', checkedOn);
   mkdirSync(cacheRoot, { recursive: true });
 
-  async function request(method: string, params: Record<string, string>) {
+  const request = async (
+    method: string,
+    params: Record<string, string>,
+  ): Promise<TourBody> => {
     const cachePath = resolve(
       cacheRoot,
       `${method}-${Object.values(params).join('-')}.json`,
@@ -242,13 +254,13 @@ export async function importTourApi() {
       `https://apis.data.go.kr/B551011/KorService2/${method}`,
     );
     url.search = new URLSearchParams({
-      serviceKey: key!,
+      serviceKey: key,
       MobileOS: 'ETC',
       MobileApp: 'GyeonggiHaruieum',
       _type: 'json',
       ...params,
     }).toString();
-    let body;
+    let result: TourResponse | undefined;
     let status = 0;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
@@ -259,7 +271,7 @@ export async function importTourApi() {
         });
         status = response.status;
         if (!response.ok) throw new Error();
-        body = (await response.json()).response;
+        result = (await response.json()).response;
         break;
       } catch {
         if (attempt === 2 || [400, 401, 403].includes(status))
@@ -268,13 +280,13 @@ export async function importTourApi() {
           );
       }
     }
-    if (body?.header?.resultCode !== '0000' || !body.body)
+    if (result?.header?.resultCode !== '0000' || !result.body)
       throw new Error(
         `TourAPI ${method} 응답을 확인할 수 없습니다. 인증·승인·사용 한도를 확인해 주세요.`,
       );
-    writeFileSync(cachePath, JSON.stringify(body.body));
-    return body.body;
-  }
+    writeFileSync(cachePath, JSON.stringify(result.body));
+    return result.body;
+  };
 
   const records: TourRecord[] = [];
   for (const contentTypeId of ['12', '14']) {
@@ -336,7 +348,7 @@ export async function importTourApi() {
       '장소 중복 또는 관광지가 없는 시·군이 있어 카탈로그를 변경하지 않았습니다.',
     );
   const temporary = resolve(cacheRoot, 'places.json');
-  writeFileSync(temporary, JSON.stringify(combined, null, 2) + '\n');
+  writeFileSync(temporary, `${JSON.stringify(combined, null, 2)}\n`);
   renameSync(temporary, destination);
   console.log(
     `완료: 경기도 31개 시·군 ${combined.length}곳 (기존 시흥 ${siheung.length}곳, 추가 ${imported.length}곳)`,

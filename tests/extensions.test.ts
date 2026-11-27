@@ -1,15 +1,26 @@
-import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import test, { after, before } from 'node:test';
 import sharp from 'sharp';
-import { saveJourney, saveRecord } from '../lib/server';
-import { applyEdit, getJourney, photoFor, savePhoto } from '../lib/server';
-import { demoEdit, posterOutput } from '../lib/domain/assistant';
-import { revisionOf } from '../lib/domain/journey';
-import { guide, proposeEdit } from '../lib/server';
-import { translate, voice, ocr } from '../lib/adapters/naver';
 import { parseAI } from '../lib/adapters/ai-output';
 import { safeImage } from '../lib/adapters/images';
+import { naver, ocr, translate, voice } from '../lib/adapters/naver';
+import { createAssistant } from '../lib/modules/assistant/application/assistant';
+import {
+  demoEdit,
+  posterOutput,
+} from '../lib/modules/assistant/domain/assistant';
+import { revisionOf } from '../lib/modules/journeys/domain/journey';
+import {
+  applyEdit,
+  getJourney,
+  photoFor,
+  saveJourney,
+  savePhoto,
+  saveRecord,
+} from '../lib/server';
 import { setupTestSchema } from './helpers/pg';
+
+const { guide, proposeEdit } = createAssistant(naver);
 
 let dbCtx: Awaited<ReturnType<typeof setupTestSchema>> | undefined;
 before(async () => {
@@ -144,7 +155,8 @@ test('Function Calling은 허용된 도구와 유효한 장소만 반환한다',
   const current = await saveJourney('a', trip);
   try {
     globalThis.fetch = async (_url, init) => {
-      const body = JSON.parse(init!.body as string);
+      assert.ok(typeof init?.body === 'string');
+      const body = JSON.parse(init.body);
       assert.equal(body.tools[0].function.name, 'propose_itinerary');
       return Response.json({
         status: { code: '20000' },
@@ -193,23 +205,27 @@ test('Papago·Voice·OCR의 인증·본문과 실제 응답 형식을 검증한�
   });
   try {
     globalThis.fetch = async (url, init) => {
-      const headers = init!.headers as Record<string, string>;
+      assert.ok(init?.headers);
+      const headers = new Headers(init.headers);
       if (String(url).includes('papago')) {
-        assert.equal(headers['X-NCP-APIGW-API-KEY-ID'], 'p');
-        assert.equal(JSON.parse(init!.body as string).target, 'en');
+        assert.equal(headers.get('X-NCP-APIGW-API-KEY-ID'), 'p');
+        assert.ok(typeof init.body === 'string');
+        assert.equal(JSON.parse(init.body).target, 'en');
         return Response.json({
           message: { result: { translatedText: 'A day in Siheung' } },
         });
       }
       if (String(url).includes('tts-premium')) {
-        assert.equal(headers['X-NCP-APIGW-API-KEY-ID'], 'v');
-        assert.equal((init!.body as URLSearchParams).get('speaker'), 'nara');
+        assert.equal(headers.get('X-NCP-APIGW-API-KEY-ID'), 'v');
+        assert.ok(init.body instanceof URLSearchParams);
+        assert.equal(init.body.get('speaker'), 'nara');
         return new Response(new Uint8Array([1, 2]), {
           headers: { 'Content-Type': 'audio/mpeg' },
         });
       }
-      assert.equal(headers['X-OCR-SECRET'], 'ocr');
-      assert.equal(JSON.parse(init!.body as string).version, 'V2');
+      assert.equal(headers.get('X-OCR-SECRET'), 'ocr');
+      assert.ok(typeof init.body === 'string');
+      assert.equal(JSON.parse(init.body).version, 'V2');
       return Response.json({
         images: [
           {
@@ -246,10 +262,12 @@ test('AI 어댑터는 안내·일기·포스터를 타입이 정해진 결과로
   process.env.CLOVA_STUDIO_API_KEY = 'test';
   process.env.CLOVA_VISION_MODEL = 'vision-test';
   let output: unknown;
-  let inspect = (_url: unknown, _body: any) => {};
+  let inspect: ((url: string, content: unknown) => void) | undefined;
   try {
     globalThis.fetch = async (url, init) => {
-      inspect(url, JSON.parse(init!.body as string));
+      assert.ok(typeof init?.body === 'string');
+      const body = JSON.parse(init.body);
+      inspect?.(String(url), body.messages[1].content);
       return Response.json({
         status: { code: '20000' },
         result: {
@@ -263,21 +281,19 @@ test('AI 어댑터는 안내·일기·포스터를 타입이 정해진 결과로
     await assert.rejects(naver.guide('관광 질문', [], []), /형식/);
 
     const image = new Uint8Array([1, 2, 3]);
-    inspect = (url, body) => {
-      assert.match(String(url), /\/vision-test$/);
-      assert.equal(
-        body.messages[1].content[0].text,
-        '사용자가 선택한 장소: 공원',
-      );
-      assert.equal(body.messages[1].content[1].dataUri.data, 'AQID');
+    inspect = (url, content) => {
+      assert.match(url, /\/vision-test$/);
+      assert.deepEqual(content, [
+        { type: 'text', text: '사용자가 선택한 장소: 공원' },
+        { type: 'image_url', dataUri: { data: 'AQID' } },
+      ]);
     };
     output = { draft: '풍경 일기' };
     assert.deepEqual(await naver.diary('공원', image), output);
     output = { draft: '가'.repeat(501) };
     await assert.rejects(naver.diary('공원', image), /형식/);
 
-    inspect = (_url, body) =>
-      assert.equal(body.messages[1].content, '포스터 원문');
+    inspect = (_url, content) => assert.equal(content, '포스터 원문');
     output = { title: '행사', date: '', location: '공원' };
     assert.deepEqual(await naver.poster('포스터 원문'), output);
     output = { title: '행사', date: '2026-02-30', location: '공원' };

@@ -1,7 +1,15 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { PlaceMap } from '../components/place-map';
+import type { AIPort } from '../lib/adapters/naver';
+import { places } from '../lib/modules/catalog/domain/catalog';
+import { projectRoute } from '../lib/modules/catalog/domain/coordinates';
+import { journeyInput } from '../lib/modules/journeys/domain/contracts';
+import { createRecommendation } from '../lib/modules/recommendation/application/recommendation';
+import { recommendationOutput } from '../lib/modules/recommendation/domain/contracts';
+import { pickRecommendedPlaces } from '../lib/modules/weather/domain/weather';
 import {
   cityForRecord,
   plainText,
@@ -9,13 +17,6 @@ import {
   selectRecords,
   toPlace,
 } from '../scripts/import-tourapi';
-import { PlaceMap } from '../components/place-map';
-import { places } from '../lib/domain/catalog';
-import { projectRoute } from '../lib/domain/coordinates';
-import { pickRecommendedPlaces } from '../lib/domain/weather';
-import { journeyInput, recommendationOutput } from '../lib/domain/contracts';
-import { createRecommendation } from '../lib/application/recommendation';
-import type { AIPort } from '../lib/application/ports';
 
 const record = {
   contentid: '123456',
@@ -72,7 +73,7 @@ test('TourAPI 사진은 허용 호스트의 공공누리 제1유형만 표시한
     { ...record, cpyrhtDivCd: 'Type3' },
     { ...record, cpyrhtDivCd: '' },
     { ...record, firstimage: 'https://example.com/cms/a.jpg' },
-    { ...record, firstimage: record.firstimage + '?serviceKey=secret' },
+    { ...record, firstimage: `${record.firstimage}?serviceKey=secret` },
     { ...record, firstimage: 'javascript:alert(1)' },
   ]) {
     assert.equal(reusablePhoto(bad), null);
@@ -96,7 +97,8 @@ test('TourAPI 사진은 허용 호스트의 공공누리 제1유형만 표시한
 });
 
 test('신규 관광지는 여행 입력으로 저장할 수 있고 혼합 도시 코스는 경기도 좌표로 표시한다', () => {
-  const newPlace = places.find((place) => place.cityId === '41110')!;
+  const newPlace = places.find((place) => place.cityId === '41110');
+  assert.ok(newPlace);
   const ids = [places[0].id, newPlace.id];
   assert.ok(
     journeyInput.safeParse({
@@ -162,8 +164,9 @@ test('대규모 카탈로그의 AI 후보는 40곳 이내이며 전달하지 않
         ? places.find(
             (place) =>
               !candidates.some((candidate) => candidate.id === place.id),
-          )!
+          )
         : candidates[0];
+      assert.ok(place);
       return {
         title: '여행',
         summary: '추천',

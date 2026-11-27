@@ -1,16 +1,19 @@
-import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import test, { after, before } from 'node:test';
 import { Pool } from 'pg';
-import { createAuth } from '../lib/application/auth';
-import { createSession } from '../lib/application/session';
+import { db } from '../lib/adapters/postgres';
+import { identity } from '../lib/server';
+import { naverLogin } from '../lib/modules/identity/adapters/naver-login';
 import {
-  authRepository,
-  db,
-  journeyRepository,
+  createAuthRepository,
   sessionRepository,
-} from '../lib/adapters/postgres';
-import { identity } from '../lib/adapters/identity';
-import { naverLogin } from '../lib/adapters/naver-login';
+} from '../lib/modules/identity/adapters/postgres';
+import { createAuth } from '../lib/modules/identity/application/auth';
+import { createSession } from '../lib/modules/identity/application/session';
+import {
+  journeyRepository,
+  transferOwnership,
+} from '../lib/modules/journeys/adapters/postgres';
 import { setupTestSchema } from './helpers/pg';
 
 const legacyToken = identity.token();
@@ -39,14 +42,19 @@ after(async () => {
 
 const resolve = createSession(sessionRepository, identity);
 let calls = 0;
-const auth = createAuth(authRepository, sessionRepository, identity, {
-  enabled: () => true,
-  authorize: (state) => 'https://nid.naver.com/?state=' + state,
-  identify: async (code) => {
-    calls++;
-    return code;
+const auth = createAuth(
+  createAuthRepository(transferOwnership),
+  sessionRepository,
+  identity,
+  {
+    enabled: () => true,
+    authorize: (state) => `https://nid.naver.com/?state=${state}`,
+    identify: async (code) => {
+      calls++;
+      return code;
+    },
   },
-});
+);
 
 test('기존 DB·쿠키를 유지하고 로그인 후 익명 여행·기록·사진을 계정으로 함께 이전한다', async () => {
   assert.equal(
@@ -75,7 +83,7 @@ test('기존 DB·쿠키를 유지하고 로그인 후 익명 여행·기록·사
     false,
   );
   const account = (await resolve(token)).owner;
-  assert.equal(account, 'naver:' + identity.digest('account-a'));
+  assert.equal(account, `naver:${identity.digest('account-a')}`);
   await assert.rejects(resolve(guest.token), /세션/);
   assert.equal((await journeyRepository.list(guest.owner)).length, 0);
   assert.equal(
@@ -183,9 +191,7 @@ test('state 불일치·다른 세션·만료·재사용·취소·로그아웃 �
     /로그인 요청/,
   );
   const expiredSession = await auth.begin(undefined);
-  await (
-    await db()
-  ).query('UPDATE sessions SET expires = 0 WHERE token = $1', [
+  await (await db()).query('UPDATE sessions SET expires = 0 WHERE token = $1', [
     identity.digest(expiredSession.token),
   ]);
   await assert.rejects(
@@ -236,7 +242,7 @@ test('네이버 OAuth 계약과 거부·잘못된 응답·미설정을 검증하
       }
       assert.equal(String(url), 'https://openapi.naver.com/v1/nid/me');
       assert.equal(
-        (init?.headers as Record<string, string>).Authorization,
+        new Headers(init?.headers).get('Authorization'),
         'Bearer access',
       );
       return Response.json({
@@ -268,4 +274,42 @@ test('네이버 OAuth 계약과 거부·잘못된 응답·미설정을 검증하
       else process.env[key] = previous[key];
     }
   }
+});
+
+test('로그인 중 소유권 이전이 실패하면 여행·사진과 원래 세션이 함께 복구된다', async () => {
+  const guest = await resolve(undefined, true);
+  await journeyRepository.insert(guest.owner, {
+    id: 'rollback',
+    name: '이전 실패',
+    date: '2026-11-17',
+    createdAt: '',
+    placeIds: ['a'],
+    records: {},
+  });
+  await journeyRepository.putPhoto(guest.owner, 'rollback', 'a', {
+    id: 'original',
+    image: new Uint8Array([1]),
+  });
+  const repository = createAuthRepository(async (previous, owner) => {
+    await transferOwnership(previous, owner);
+    assert.equal((await journeyRepository.list(owner)).length, 1);
+    throw new Error('transfer failed');
+  });
+  const account = `naver:${identity.digest('rollback-account')}`;
+  await assert.rejects(
+    repository.login(
+      guest.owner,
+      identity.digest(identity.token()),
+      account,
+      identity.now(),
+    ),
+    /transfer failed/,
+  );
+  assert.equal((await resolve(guest.token)).owner, guest.owner);
+  assert.equal((await journeyRepository.list(guest.owner))[0].id, 'rollback');
+  assert.equal(
+    (await journeyRepository.photo(guest.owner, 'rollback', 'a'))?.id,
+    'original',
+  );
+  assert.deepEqual(await journeyRepository.list(account), []);
 });

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { WeatherIcon } from '@/lib/domain/weather';
+import type { WeatherIcon } from '@/lib/modules/weather/public';
 
 export const weatherIconLabels: Record<WeatherIcon, string> = {
   sun: '맑음',
