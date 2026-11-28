@@ -12,19 +12,25 @@
     "data:label": "node --env-file=.env.local --import tsx scripts/label-places.ts",
     "test": "tsx --test tests/*.test.ts",
     "test:http": "tsx --test tests/*-http.ts",
-    "lint": "biome lint app components lib tests",
-    "format": "biome format --write app components lib tests next.config.mjs package.json tsconfig.json biome.json",
-    "format:check": "biome format app components lib tests next.config.mjs package.json tsconfig.json biome.json",
-    "check": "biome check app components lib tests"
+    "lint": "biome lint app components lib tests instrumentation.ts",
+    "format": "biome format --write app components lib tests instrumentation.ts next.config.mjs package.json tsconfig.json biome.json",
+    "format:check": "biome format app components lib tests instrumentation.ts next.config.mjs package.json tsconfig.json biome.json",
+    "check": "biome check app components lib tests instrumentation.ts"
   },
   "engines": {
     "node": "24.x"
   },
   "dependencies": {
-    "@tanstack/react-query": "^5.108.9",
+    "@opentelemetry/exporter-metrics-otlp-http": "^0.303.0",
+    "@opentelemetry/exporter-trace-otlp-http": "^0.303.0",
+    "@opentelemetry/resources": "^3.2.0",
+    "@opentelemetry/sdk-metrics": "^3.2.0",
+    "@opentelemetry/sdk-node": "^0.303.0",
+    "@opentelemetry/semantic-conventions": "^1.45.0",
     "@orpc/client": "1.17.4",
     "@orpc/server": "1.17.4",
     "@orpc/tanstack-query": "1.17.4",
+    "@tanstack/react-query": "^5.108.9",
     "next": "^16.5.3",
     "pg": "^8.23.1",
     "react": "^19.3.1",

@@ -102,7 +102,7 @@ Next.js App Router(Node.js 24.24.0)가 UI 렌더링과 내부 Route Handler API(
 | **이미지 처리** | Sharp `0.35.5` | 업로드 이미지의 포맷·픽셀 폭탄·EXIF 회전을 서버에서 안전하게 검증하고 1600px JPEG로 재인코딩해 메타데이터를 제거합니다. |
 | **NAVER Cloud·API** | CLOVA Studio(`HCX-005`, `HCX-DASH-002`, Reranker, Vision), CLOVA Voice, Papago NMT, CLOVA OCR, Maps v3, NAVER 검색, 네이버 로그인 | 한국어 관광 도메인 품질과 음성·번역·OCR·지도·인증의 일관된 클라우드 통합을 구현합니다. |
 | **외부 공공·기상** | TourAPI 4.0(한국관광공사), 기상청 특보·지진 API(공공데이터포털), Open-Meteo | 경기도 31개 시·군 공신력 있는 관광지·재난·실시간 기상 데이터를 확보합니다. |
-| **인프라·관측** | Docker(`node:24.24.0-bookworm-slim`), Apache/Caddy, GitHub Actions, Prometheus `v3.16.0`, Grafana `13.3.1`, Node/Blackbox Exporter | 재현 가능한 컨테이너 배포, 자동 롤백, 루프백 전용 경량 모니터링을 구성합니다. |
+| **인프라·관측** | Docker(`node:24.24.0-bookworm-slim`), Apache/Caddy, GitHub Actions, OpenTelemetry(OTLP/HTTP), OpenObserve `v1.3.0` | 재현 가능한 컨테이너 배포, 자동 롤백, 옵트인 OTLP 기반 루프백 전용 경량 모니터링을 구성합니다. |
 
 ### 2.3 헥사고날 아키텍처와 정적 경계 강제
 
@@ -352,8 +352,8 @@ LLM의 대표적인 오류(수치 왜곡, 모순된 옷차림 제안, 계절 불
 
 ### 7.3 운영 모니터링 및 백업
 
-- **루프백 전용 관측 스택**: [`deploy/monitoring/start.sh`](../../deploy/monitoring/start.sh)가 Prometheus(`v3.16.0`, 보존 15일/2GB), Grafana(`13.3.1`), Node Exporter(`v1.12.1`), Blackbox Exporter(`v0.29.1`) 4개 컨테이너를 CPU·메모리 상한과 함께 기동합니다. 외부 포트는 일절 열지 않고 `127.0.0.1`에만 바인딩하며 운영자는 SSH 포트 포워딩(`3001`, `9090`)으로만 대시보드에 접근합니다.
-- **수집 대상**: 호스트 자원(`127.0.0.1:9100`), 앱 직접 응답(`http://127.0.0.1:3000/`), 프록시 경유 응답(`http://127.0.0.1/`), Prometheus·Blackbox 자체 상태를 15초 주기로 수집합니다.
+- **루프백 전용 관측 스택**: [`deploy/monitoring/start.sh`](../../deploy/monitoring/start.sh)가 OpenObserve(`v1.3.0`) 단일 컨테이너를 CPU·메모리 상한(`0.5` CPU / `512m`)과 함께 기동합니다. 외부 포트는 일절 열지 않고 `127.0.0.1:5080`에만 바인딩하며 운영자는 SSH 포트 포워딩(`5080`)으로만 대시보드에 접근합니다.
+- **수집 대상**: Next.js [`instrumentation.ts`](../../instrumentation.ts) · [`lib/adapters/telemetry.ts`](../../lib/adapters/telemetry.ts)가 `OTEL_EXPORTER_OTLP_ENDPOINT`가 설정된 경우에만 옵트인으로 OTLP/HTTP 트레이스 및 선택적 메트릭(`OTEL_METRICS_EXPORT_ENABLED=true`)을 내부 도커 네트워크(`tourpass-monitoring`)를 통해 OpenObserve로 전송합니다.
 - **백업**: NCP Cloud DB 일일 자동 백업(7일 보관)을 활성화하고, 필요 시 `pg_dump "$DATABASE_URL"`로 수동 스냅샷을 추출합니다.
 
 ---
@@ -410,5 +410,5 @@ LLM의 대표적인 오류(수치 왜곡, 모순된 옷차림 제안, 계절 불
 ### 9.2 향후 확장 로드맵
 
 1. **운영 안정화 단계**: HTTPS 도메인 연결, 미확인 실키(Maps·로그인·OCR·Vision) 통합 검증, 최신 `main` 기준 5개 탭 브라우저·CD 실배포 점검을 완료합니다.
-2. **서비스 고도화 단계**: 다국어 UI(영어 우선, 일본어·중국어 후속) 확장, 시·군별 실시간 행사·운영 정보 연동, Prometheus Alertmanager 기반 장애 알림을 도입합니다.
+2. **서비스 고도화 단계**: 다국어 UI(영어 우선, 일본어·중국어 후속) 확장, 시·군별 실시간 행사·운영 정보 연동, OpenObserve 기반 장애 알림을 도입합니다.
 3. **상용 확장 단계**: NCP Object Storage·분산 캐시·다중 인스턴스 오토스케일링 및 계정 삭제/개인정보 관리 기능을 구축합니다.

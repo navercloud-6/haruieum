@@ -73,4 +73,4 @@ pnpm test
 [프로젝트 문서 목차](docs/README.md)에서 설계, 개발과 검증, 기능, API, 설계 결정, 운영 자료를 찾을 수 있다.
 <!-- doc-standard:end -->
 
-[작업 지침](AGENTS.md) · [API 계약](docs/api/README.md) · [운영 모니터링](docs/operations/deploy.md#운영-모니터링) · [기술 보고서](docs/development/technical-report.md) · [PDF](docs/development/technical-report.pdf)
+[작업 지침](AGENTS.md) · [API 계약](docs/api/README.md) · [운영 모니터링](docs/operations/deploy.md#운영-모니터링) · [기술 보고서](docs/development/technical-report.md)

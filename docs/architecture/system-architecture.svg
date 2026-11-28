@@ -279,8 +279,8 @@
     <path d="M 8 19 L 13 19 L 16 11 L 20 25 L 23 19 L 28 19" fill="none" stroke="#059669" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
   </g>
   <text x="644" y="559" class="font zone-title">운영 모니터링 (로컬 루프백 Docker)</text>
-  <text x="644" y="579" class="font card-sub">Prometheus · Grafana · Node Exporter · Blackbox Exporter</text>
-  <text x="644" y="595" class="font card-sub">외부 포트 미개방 · SSH 터널(3001·9090)로 호스트·앱·Apache 점검</text>
+  <text x="644" y="579" class="font card-sub">OpenTelemetry (OTLP/HTTP) · OpenObserve</text>
+  <text x="644" y="595" class="font card-sub">외부 포트 미개방 · SSH 터널(5080)로 트레이스·메트릭 점검</text>
 
   <!-- Dashed Ops Arrows -> NCP VPC -->
   <line x1="392" y1="530" x2="392" y2="503" stroke="#64748b" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr-slate)" />

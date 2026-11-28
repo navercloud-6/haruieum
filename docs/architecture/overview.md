@@ -76,7 +76,7 @@ Next.js App Router(Node.js)가 화면과 Route Handler API를 제공하고 영�
 
 ## 운영 모니터링
 
-Prometheus·Grafana·Node Exporter·Blackbox Exporter 컨테이너가 호스트·앱·Apache 응답을 수집하며 루프백에만 바인딩한다([모니터링 가이드](../operations/deploy.md#운영-모니터링)).
+Next.js 서버는 `OTEL_EXPORTER_OTLP_ENDPOINT`가 설정된 경우에만 OpenTelemetry OTLP/HTTP로 트레이스·메트릭을 내보내며, 루프백에 바인딩된 OpenObserve 컨테이너(`:5080`)가 수집·시각화를 담당한다([모니터링 가이드](../operations/deploy.md#운영-모니터링)).
 
 ## 남은 작업과 리스크
 

@@ -60,6 +60,10 @@ verify_container() {
 
 start_container "$IMAGE_REF"
 
+if docker network inspect tourpass-monitoring >/dev/null 2>&1; then
+  docker network connect tourpass-monitoring "$CONTAINER_NAME" >/dev/null 2>&1 || true
+fi
+
 if ! verify_container; then
   echo "오류: 신규 컨테이너 상태 확인에 실패했습니다. 로그를 출력하고 롤백합니다." >&2
   docker logs --tail 50 "$CONTAINER_NAME" >&2 || true

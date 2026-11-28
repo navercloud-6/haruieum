@@ -15,4 +15,4 @@
 
 ## 지도와 제출 자료
 
-[지도 작업 계획](features/gyeonggi-city-map-plan.md) · [평가 항목](development/evaluation.md) · [기술 보고서](development/technical-report.md) · [PDF](development/technical-report.pdf)
+[지도 작업 계획](features/gyeonggi-city-map-plan.md) · [평가 항목](development/evaluation.md) · [기술 보고서](development/technical-report.md)

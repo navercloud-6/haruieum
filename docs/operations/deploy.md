@@ -40,10 +40,19 @@ docker run -d --name siheung-tourpass --restart unless-stopped --init \
 
 ## 운영 모니터링
 
-서버에서 `cd /opt/siheung-tourpass && bash deploy/monitoring/start.sh`로 기동한다(초기 비밀번호 `/etc/siheung-monitoring/grafana-password`). 외부 포트는 열지 않고 SSH 터널로 [Grafana](http://localhost:3001)·[Prometheus](http://localhost:9090)에 접속한다.
+서버에서 `cd /opt/siheung-tourpass && bash deploy/monitoring/start.sh`로 루프백 전용 OpenObserve 컨테이너를 기동한다(초기 비밀번호 `/etc/siheung-monitoring/openobserve-password`). `/etc/siheung-tourpass/app.env`에 아래 변수를 설정하면 앱이 OTLP/HTTP로 트레이스·메트릭을 전송한다(미설정 시 비활성).
 
-```sh
-ssh -N -L 3001:127.0.0.1:3001 -L 9090:127.0.0.1:9090 root@223.130.161.104
+```env
+OTEL_EXPORTER_OTLP_ENDPOINT=http://tourpass-openobserve:5080/api/default
+OTEL_EXPORTER_OTLP_HEADERS=Authorization=Basic%20<BASE64_CREDENTIAL>
+OTEL_METRICS_EXPORT_ENABLED=true
+OTEL_SERVICE_NAME=siheung-tourpass
 ```
 
-Prometheus `/targets`의 5개 대상 UP과 `probe_success=1`을 확인한다(알림 미구성). 중지는 `docker stop tourpass-prometheus tourpass-grafana tourpass-node-exporter tourpass-blackbox`를 사용한다.
+외부 포트는 열지 않고 SSH 터널로 [OpenObserve](http://localhost:5080)에 접속한다.
+
+```sh
+ssh -N -L 5080:127.0.0.1:5080 root@223.130.161.104
+```
+
+`http://127.0.0.1:5080/healthz` 정상 응답을 확인한다(알림 미구성). 중지는 `docker stop tourpass-openobserve`를 사용한다.
